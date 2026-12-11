@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="FluxOS">
+  <title>FluxOS</title>
+  <circle cx="50" cy="50" r="48" fill="#1e2127" stroke="#444a55" stroke-width="2"/>
+  <path d="M19 50 C 32 18, 68 18, 81 50" fill="none" stroke="#5fa8d3" stroke-width="6" stroke-linecap="round"/>
+  <path d="M19 50 C 32 82, 68 82, 81 50" fill="none" stroke="#5fa8d3" stroke-width="6" stroke-linecap="round"/>
+  <path d="M19 50 H81" fill="none" stroke="#9ad1ee" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="19" cy="50" r="7.5" fill="#9ad1ee"/>
+  <circle cx="81" cy="50" r="7.5" fill="#9ad1ee"/>
+</svg>

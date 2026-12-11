@@ -1,0 +1,229 @@
+// FluxOS host dialogs: permission prompts, file picker, app chooser.
+// Pure UI: callers pass data and callbacks, dialogs resolve Promises.
+// Only one dialog is shown at a time; later ones wait in a queue.
+'use strict';
+(() => {
+  let queue = Promise.resolve();
+
+  /** Runs `show` once every earlier dialog has closed. */
+  function enqueue(show) {
+    const p = queue.then(show);
+    queue = p.catch(() => {});
+    return p;
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function overlay(title) {
+    const ov = el('div', 'dlg-overlay');
+    const card = el('div', 'dlg');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.append(el('h2', 'dlg-title', title));
+    ov.append(card);
+    document.body.append(ov);
+    return { ov, card, close: () => ov.remove() };
+  }
+
+  function buttonRow(buttons, onPick) {
+    const row = el('div', 'dlg-buttons');
+    for (const b of buttons) {
+      const btn = el('button', 'dlg-btn' + (b.primary ? ' primary' : ''), b.label);
+      btn.dataset.value = b.value;
+      btn.addEventListener('click', () => onPick(b.value));
+      row.append(btn);
+    }
+    return row;
+  }
+
+  /** A message with buttons; resolves to the chosen button's value (Escape → cancelValue). */
+  function confirm({ title, message, buttons, cancelValue = null }) {
+    return enqueue(() => new Promise((resolve) => {
+      const d = overlay(title);
+      d.card.append(el('p', 'dlg-msg', message));
+      const done = (v) => { d.close(); resolve(v); };
+      d.card.append(buttonRow(buttons, done));
+      d.ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(cancelValue); });
+      d.card.querySelector('.dlg-btn.primary, .dlg-btn')?.focus();
+    }));
+  }
+
+  /** Lets the user pick one app; resolves to { id, always } or null. */
+  function chooseApp({ title, apps, rememberLabel }) {
+    return enqueue(() => new Promise((resolve) => {
+      const d = overlay(title);
+      const list = el('div', 'dlg-apps');
+      let chosen = apps[0]?.id;
+      for (const a of apps) {
+        const row = el('button', 'dlg-app');
+        row.dataset.id = a.id;
+        row.append(a.icon(), el('span', '', a.name));
+        row.addEventListener('click', () => {
+          chosen = a.id;
+          list.querySelectorAll('.dlg-app').forEach((r) => r.classList.toggle('selected', r === row));
+        });
+        row.addEventListener('dblclick', () => done(true));
+        list.append(row);
+      }
+      list.firstChild?.classList.add('selected');
+      const lab = el('label', 'dlg-check');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'dlg-always';
+      lab.append(box, document.createTextNode(' ' + rememberLabel));
+      const done = (ok) => { d.close(); resolve(ok ? { id: chosen, always: box.checked } : null); };
+      d.card.append(list, lab, buttonRow([
+        { label: 'Mégse', value: 'cancel' },
+        { label: 'Megnyitás', value: 'ok', primary: true },
+      ], (v) => done(v === 'ok')));
+      d.ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(false); });
+    }));
+  }
+
+  const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  const fmtDate = (ms) => ms ? new Date(ms).toLocaleString('hu-HU', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  const extOf = (name) => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
+
+  /**
+   * File picker over the shared documents.
+   * @param {object} o
+   * @param {'open'|'save'} o.mode
+   * @param {string[]} o.filter   lower-case extensions; empty = all
+   * @param {boolean} o.multi     open mode: allow several files
+   * @param {string} o.suggested  save mode: initial file name
+   * @param {(dir: string) => Promise<{name, kind, size, mtime}[]>} o.list
+   * @param {(path: string) => Promise<void>} o.mkdir
+   * @param {(path: string) => Promise<boolean>} o.exists
+   * @returns {Promise<string[]|null>} chosen paths (relative to files/), or null
+   */
+  function pickFile(o) {
+    return enqueue(() => new Promise((resolve) => {
+      const d = overlay(o.title);
+      d.card.classList.add('dlg-files');
+      const crumbs = el('div', 'dlg-crumbs');
+      const tools = el('div', 'dlg-tools');
+      const listEl = el('div', 'dlg-list');
+      listEl.tabIndex = 0;
+      const err = el('p', 'dlg-error');
+      let dir = '';
+      let entries = [];
+      let selected = new Set();
+      const join = (a, b) => (a ? `${a}/${b}` : b);
+
+      const nameInput = document.createElement('input');
+      nameInput.className = 'dlg-name';
+      nameInput.value = o.suggested || '';
+      nameInput.placeholder = 'Fájlnév';
+
+      const newFolder = el('button', 'dlg-btn dlg-mkdir', 'Új mappa');
+      newFolder.addEventListener('click', async () => {
+        const name = (window.prompt('Az új mappa neve:') || '').trim();
+        if (!name) return;
+        if (/[\\/]/.test(name) || name === '.' || name === '..') { err.textContent = 'Érvénytelen mappanév.'; return; }
+        try { await o.mkdir(join(dir, name)); await go(dir); } catch (e) { err.textContent = `Nem sikerült: ${e.message || e}`; }
+      });
+      tools.append(newFolder);
+
+      const finish = (v) => { d.close(); resolve(v); };
+
+      async function go(to) {
+        err.textContent = '';
+        dir = to;
+        selected = new Set();
+        try {
+          entries = (await o.list(dir)).filter((e) => e.kind === 'directory' || !o.filter.length || o.filter.includes(extOf(e.name)));
+        } catch (e) {
+          entries = [];
+          err.textContent = `Nem olvasható: ${e.message || e}`;
+        }
+        entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'hu') : a.kind === 'directory' ? -1 : 1));
+        render();
+      }
+
+      function render() {
+        crumbs.replaceChildren();
+        const parts = dir ? dir.split('/') : [];
+        const root = el('button', 'dlg-crumb', 'Dokumentumok');
+        root.dataset.path = '';
+        root.addEventListener('click', () => go(''));
+        crumbs.append(root);
+        parts.forEach((p, i) => {
+          crumbs.append(el('span', 'dlg-sep', '›'));
+          const b = el('button', 'dlg-crumb', p);
+          b.dataset.path = parts.slice(0, i + 1).join('/');
+          b.addEventListener('click', () => go(b.dataset.path));
+          crumbs.append(b);
+        });
+        listEl.replaceChildren();
+        if (!entries.length) listEl.append(el('p', 'dlg-empty', 'Ez a mappa üres.'));
+        for (const e of entries) {
+          const row = el('div', 'dlg-row' + (selected.has(e.name) ? ' selected' : ''));
+          row.dataset.name = e.name;
+          row.dataset.kind = e.kind;
+          row.append(
+            el('span', 'dlg-ico', e.kind === 'directory' ? '📁' : '📄'),
+            el('span', 'dlg-fname', e.name),
+            el('span', 'dlg-size', e.kind === 'directory' ? '' : fmtSize(e.size)),
+            el('span', 'dlg-date', fmtDate(e.mtime)),
+          );
+          row.addEventListener('click', (ev) => {
+            if (e.kind === 'directory') { selected = new Set(); render(); return; }
+            if (o.mode === 'open' && o.multi && (ev.ctrlKey || ev.metaKey)) {
+              selected.has(e.name) ? selected.delete(e.name) : selected.add(e.name);
+            } else {
+              selected = new Set([e.name]);
+            }
+            if (o.mode === 'save') nameInput.value = e.name;
+            render();
+          });
+          row.addEventListener('dblclick', () => {
+            if (e.kind === 'directory') go(join(dir, e.name));
+            else { selected = new Set([e.name]); if (o.mode === 'save') nameInput.value = e.name; confirmChoice(); }
+          });
+          listEl.append(row);
+        }
+      }
+
+      async function confirmChoice() {
+        err.textContent = '';
+        if (o.mode === 'open') {
+          if (!selected.size) { err.textContent = 'Válassz ki egy fájlt.'; return; }
+          finish([...selected].map((n) => join(dir, n)));
+          return;
+        }
+        const name = nameInput.value.trim();
+        if (!name || /[\\/]/.test(name) || name === '.' || name === '..') { err.textContent = 'Adj meg egy érvényes fájlnevet.'; return; }
+        let finalName = name;
+        if (o.filter.length && !o.filter.includes(extOf(name))) finalName = `${name}.${o.filter[0]}`;
+        const path = join(dir, finalName);
+        if (await o.exists(path)) {
+          const ok = window.confirm(`A(z) „${finalName}” már létezik. Felülírod?`);
+          if (!ok) return;
+        }
+        finish([path]);
+      }
+
+      const okLabel = o.mode === 'open' ? 'Megnyitás' : 'Mentés';
+      d.card.append(crumbs, tools, listEl);
+      if (o.mode === 'save') d.card.append(nameInput);
+      d.card.append(err, buttonRow([
+        { label: 'Mégse', value: 'cancel' },
+        { label: okLabel, value: 'ok', primary: true },
+      ], (v) => (v === 'ok' ? confirmChoice() : finish(null))));
+      d.card.querySelector('.dlg-btn[data-value="ok"]').classList.add('dlg-ok');
+      d.card.querySelector('.dlg-btn[data-value="cancel"]').classList.add('dlg-cancel');
+      d.ov.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') finish(null);
+        else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') confirmChoice();
+      });
+      go('').then(() => (o.mode === 'save' ? nameInput : listEl).focus());
+    }));
+  }
+
+  window.FluxDialogs = { confirm, chooseApp, pickFile };
+})();

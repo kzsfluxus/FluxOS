@@ -1,0 +1,14 @@
+Szia! Ez a FluxOS.
+
+Minden, amit itt írsz, a pendrive-on marad: a files/Jegyzetek mappában.
+A Fájlkezelőből bármelyik .txt vagy .md fájl dupla kattintással itt nyílik meg.
+
+Billentyűk
+    Ctrl+N   új jegyzet
+    Ctrl+O   megnyitás
+    Ctrl+S   mentés (váltáskor és fókuszvesztéskor magától is ment)
+    Ctrl+F   keresés és csere
+    Ctrl+Z   visszavonás
+    Ctrl+A / Ctrl+C / Ctrl+X / Ctrl+V   kijelölés, másolás, kivágás, beillesztés
+
+Új app telepítése: másold a mappáját az apps/ alá, és töltsd újra a lapot.

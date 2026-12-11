@@ -1,0 +1,16 @@
+[package]
+name = "fluxos-sdk"
+description = "SDK for FluxOS ABI v1 apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Import from the ABI v2 "fx" module and enable the v2 APIs (files, system files).
+abi-v2 = []
+
+[dependencies]
+fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }
+
+[lints]
+workspace = true

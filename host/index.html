@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluxOS</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="host.css">
+</head>
+<body>
+<div id="desktop"></div>
+
+<div id="mount" class="overlay">
+  <div class="card">
+    <h1><img src="logo.svg" alt="" class="logo"> FluxOS</h1>
+    <p>Válaszd ki a FluxOS mappát (amelyikben ez az <code>index.html</code> van).</p>
+    <button id="btn-resume" class="primary" hidden></button>
+    <button id="btn-open" class="primary">Mappa megnyitása</button>
+    <label class="secondary" id="lbl-readonly">
+      Megnyitás csak olvashatóként
+      <input id="inp-readonly" type="file" webkitdirectory multiple hidden>
+    </label>
+    <p id="mount-note" class="note"></p>
+  </div>
+</div>
+
+<div id="taskbar">
+  <button id="btn-home" title="Asztal" aria-label="Asztal"><img src="logo.svg" alt="" class="logo"></button>
+  <div id="tasks"></div>
+  <span id="sync" title="Mentési állapot"></span>
+  <span id="clock"></span>
+</div>
+
+<script src="gl.js"></script>
+<script src="dialogs.js"></script>
+<script src="worker.js"></script>
+<script src="host.js"></script>
+</body>
+</html>

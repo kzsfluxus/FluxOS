@@ -1,0 +1,11 @@
+{
+  "id": "photo",
+  "name": "Fotó",
+  "icon": "icon.svg",
+  "version": "0.2.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 960, "height": 600 },
+  "permissions": ["files:write"],
+  "handles": [{ "ext": ["png", "jpg", "jpeg"], "name": "Kép" }]
+}

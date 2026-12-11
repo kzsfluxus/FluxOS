@@ -1,0 +1,1464 @@
+// FluxOS host — loads ABI v1/v2 wasm apps from a mounted folder.
+// Classic script (not an ES module) so it also works when opened via file://.
+'use strict';
+(() => {
+  const ABI_VERSIONS = [1, 2];
+  const MODE_FB = 1;
+  const MODE_MESH = 2;
+  // Debug switches: ?render=fb forces the software path, ?debug=gl keeps the
+  // WebGL drawing buffer readable (for tests).
+  const params = new URLSearchParams(location.search);
+  const FORCE_FB = params.get('render') === 'fb';
+  const GL_PRESERVE = params.get('debug') === 'gl';
+  // ?worker=off runs apps on the main thread (the fallback path); ?hang=ms sets the watchdog.
+  const USE_WORKER = params.get('worker') !== 'off';
+  const HANG_MS = Number(params.get('hang')) || 5000;
+  const MINIMIZED_FRAME_MS = 1000;
+  const FLUSH_DELAY_MS = 300;
+  const enc = new TextEncoder();
+  const dec = new TextDecoder('utf-8');
+  const $ = (id) => document.getElementById(id);
+
+  const state = {
+    fs: null,          // HandleFS | FileListFS
+    system: new Map(), // system/ files (read-only for apps), path → bytes
+    grants: { apps: {}, associations: {} }, // system/grants.json
+    apps: [],          // { manifest, dir, iconUrl?, error? }
+    windows: [],       // Win[]
+    focused: null,
+    z: 10,
+    nextId: 1,
+  };
+
+  // ---------------------------------------------------------------------------
+  // Path helpers
+  // ---------------------------------------------------------------------------
+  /** Validates an app-relative path. Returns normalized string or null. */
+  function safePath(p) {
+    if (typeof p !== 'string' || p.length === 0 || p.length > 512) return null;
+    if (p.includes('\\') || p.startsWith('/')) return null;
+    const parts = p.split('/');
+    for (const s of parts) {
+      if (s === '' || s === '.' || s === '..') return null;
+    }
+    return parts.join('/');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Filesystem backends. Both expose the same async interface.
+  // ---------------------------------------------------------------------------
+  class HandleFS {
+    constructor(root) { this.root = root; this.writable = true; this.name = root.name; }
+
+    async dir(parts, create = false) {
+      let d = this.root;
+      for (const p of parts) d = await d.getDirectoryHandle(p, { create });
+      return d;
+    }
+
+    /** Lists direct children: [{ name, kind }]. Missing dir → []. */
+    async list(path) {
+      let d;
+      try { d = await this.dir(path ? path.split('/') : []); } catch { return []; }
+      const out = [];
+      for await (const [name, h] of d.entries()) out.push({ name, kind: h.kind });
+      return out;
+    }
+
+    async readFile(path) {
+      const parts = path.split('/');
+      const name = parts.pop();
+      const d = await this.dir(parts);
+      const f = await (await d.getFileHandle(name)).getFile();
+      return new Uint8Array(await f.arrayBuffer());
+    }
+
+    async writeFile(path, bytes) {
+      const parts = path.split('/');
+      const name = parts.pop();
+      const d = await this.dir(parts, true);
+      const fh = await d.getFileHandle(name, { create: true });
+      const w = await fh.createWritable();
+      await w.write(bytes);
+      await w.close();
+    }
+
+    async deleteFile(path) {
+      const parts = path.split('/');
+      const name = parts.pop();
+      const d = await this.dir(parts);
+      await d.removeEntry(name);
+    }
+
+    /** Children with metadata: [{ name, kind, size, mtime }]. Missing dir → NotFoundError. */
+    async entries(path) {
+      const d = await this.dir(path ? path.split('/') : []);
+      const out = [];
+      for await (const [name, h] of d.entries()) {
+        if (h.kind === 'file') {
+          const f = await h.getFile();
+          out.push({ name, kind: 'file', size: f.size, mtime: f.lastModified });
+        } else {
+          out.push({ name, kind: 'directory', size: 0, mtime: 0 });
+        }
+      }
+      return out;
+    }
+
+    /** { kind, size, mtime }; throws NotFoundError. '' is the root. */
+    async stat(path) {
+      if (!path) return { kind: 'directory', size: 0, mtime: 0 };
+      const parts = path.split('/');
+      const name = parts.pop();
+      const d = await this.dir(parts);
+      try {
+        const f = await (await d.getFileHandle(name)).getFile();
+        return { kind: 'file', size: f.size, mtime: f.lastModified };
+      } catch (e) {
+        if (e.name !== 'TypeMismatchError' && e.name !== 'NotFoundError') throw e;
+        await d.getDirectoryHandle(name); // throws NotFoundError if neither
+        return { kind: 'directory', size: 0, mtime: 0 };
+      }
+    }
+
+    async mkdir(path) {
+      await this.dir(path.split('/'), true);
+    }
+
+    async remove(path) {
+      const parts = path.split('/');
+      const name = parts.pop();
+      const d = await this.dir(parts);
+      await d.removeEntry(name, { recursive: true });
+    }
+
+    /** Recursively reads every file under `prefix` → Map(relPath → bytes). */
+    async readTree(prefix) {
+      const out = new Map();
+      const walk = async (rel) => {
+        const full = rel ? `${prefix}/${rel}` : prefix;
+        for (const e of await this.list(full)) {
+          const r = rel ? `${rel}/${e.name}` : e.name;
+          if (e.kind === 'directory') await walk(r);
+          else out.set(r, await this.readFile(`${prefix}/${r}`));
+        }
+      };
+      await walk('');
+      return out;
+    }
+  }
+
+  /** Read-only backend built from <input webkitdirectory>. */
+  class FileListFS {
+    constructor(fileList) {
+      this.writable = false;
+      this.files = new Map();
+      for (const f of fileList) {
+        const parts = f.webkitRelativePath.split('/');
+        this.name = parts.shift();
+        this.files.set(parts.join('/'), f);
+      }
+    }
+
+    async list(path) {
+      const pre = path ? path + '/' : '';
+      const seen = new Map();
+      for (const p of this.files.keys()) {
+        if (!p.startsWith(pre)) continue;
+        const rest = p.slice(pre.length).split('/');
+        seen.set(rest[0], rest.length > 1 ? 'directory' : 'file');
+      }
+      return [...seen].map(([name, kind]) => ({ name, kind }));
+    }
+
+    async readFile(path) {
+      const f = this.files.get(path);
+      if (!f) throw new Error('not found: ' + path);
+      return new Uint8Array(await f.arrayBuffer());
+    }
+
+    async writeFile() { throw new Error('read-only'); }
+    async deleteFile() { throw new Error('read-only'); }
+    async mkdir() { throw new Error('read-only'); }
+    async remove() { throw new Error('read-only'); }
+
+    async entries(path) {
+      const pre = path ? path + '/' : '';
+      const seen = new Map();
+      for (const [p, f] of this.files) {
+        if (!p.startsWith(pre)) continue;
+        const rest = p.slice(pre.length).split('/');
+        if (rest.length > 1) seen.set(rest[0], { name: rest[0], kind: 'directory', size: 0, mtime: 0 });
+        else seen.set(rest[0], { name: rest[0], kind: 'file', size: f.size, mtime: f.lastModified });
+      }
+      if (path && !seen.size) throw Object.assign(new Error('not found'), { name: 'NotFoundError' });
+      return [...seen.values()];
+    }
+
+    async stat(path) {
+      if (!path) return { kind: 'directory', size: 0, mtime: 0 };
+      const f = this.files.get(path);
+      if (f) return { kind: 'file', size: f.size, mtime: f.lastModified };
+      for (const p of this.files.keys()) {
+        if (p.startsWith(path + '/')) return { kind: 'directory', size: 0, mtime: 0 };
+      }
+      throw Object.assign(new Error('not found'), { name: 'NotFoundError' });
+    }
+
+    async readTree(prefix) {
+      const out = new Map();
+      const pre = prefix + '/';
+      for (const [p, f] of this.files) {
+        if (p.startsWith(pre)) out.set(p.slice(pre.length), new Uint8Array(await f.arrayBuffer()));
+      }
+      return out;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Per-app in-memory VFS with write-behind to disk (decision D4)
+  // ---------------------------------------------------------------------------
+  class AppVfs {
+    constructor(appId, files) {
+      this.base = `data/${appId}`;
+      this.files = files;            // Map(relPath → Uint8Array)
+      this.dirty = new Map();        // relPath → 'write' | 'delete'
+      this.timer = null;
+      this.flushing = null;
+    }
+
+    list() { return [...this.files.keys()].sort(); }
+    get(p) { return this.files.get(p); }
+
+    set(p, bytes) {
+      this.files.set(p, bytes);
+      this.mark(p, 'write');
+    }
+
+    delete(p) {
+      if (!this.files.delete(p)) return false;
+      this.mark(p, 'delete');
+      return true;
+    }
+
+    mark(p, op) {
+      this.dirty.set(p, op);
+      if (!state.fs.writable) { updateSync(); return; }
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.flush(), FLUSH_DELAY_MS);
+      updateSync();
+    }
+
+    async flush() {
+      if (!state.fs.writable) return;
+      if (this.flushing) { await this.flushing; }
+      clearTimeout(this.timer);
+      const batch = [...this.dirty];
+      this.dirty.clear();
+      this.flushing = (async () => {
+        for (const [p, op] of batch) {
+          try {
+            if (op === 'write') await state.fs.writeFile(`${this.base}/${p}`, this.files.get(p) ?? new Uint8Array());
+            else await state.fs.deleteFile(`${this.base}/${p}`);
+          } catch (e) {
+            console.error('[fluxos] flush failed', p, e);
+            this.dirty.set(p, op); // retry on next flush
+          }
+        }
+      })();
+      await this.flushing;
+      this.flushing = null;
+      updateSync();
+    }
+  }
+
+  function pendingWrites() {
+    return state.windows.reduce((n, w) => n + (w.vfs ? w.vfs.dirty.size : 0), 0);
+  }
+
+  function updateSync() {
+    const el = $('sync');
+    if (!state.fs) { el.textContent = ''; return; }
+    if (!state.fs.writable) {
+      el.textContent = 'Csak olvasható';
+      el.className = 'warn';
+      el.title = 'A változtatások nem kerülnek lemezre.';
+      return;
+    }
+    const n = pendingWrites();
+    el.textContent = n ? 'Mentés…' : 'Mentve';
+    el.className = '';
+  }
+
+  // ---------------------------------------------------------------------------
+  // App discovery
+  // ---------------------------------------------------------------------------
+  async function discoverApps() {
+    const apps = [];
+    for (const e of await state.fs.list('apps')) {
+      if (e.kind !== 'directory') continue;
+      const dir = `apps/${e.name}`;
+      try {
+        const m = JSON.parse(dec.decode(await state.fs.readFile(`${dir}/manifest.json`)));
+        if (!ABI_VERSIONS.includes(m.abi)) throw new Error(`nem támogatott ABI: ${m.abi}`);
+        if (!m.id || !/^[a-z0-9][a-z0-9_-]*$/.test(m.id)) throw new Error('érvénytelen id');
+        m.entry = safePath(m.entry || 'app.wasm');
+        if (!m.entry) throw new Error('érvénytelen entry');
+        m.level = permissionLevel(m.permissions || []);
+        m.exts = handledExtensions(m.handles || []);
+        const app = { manifest: m, dir };
+        if (typeof m.icon === 'string' && /\.(svg|png)$/i.test(m.icon)) {
+          const iconPath = safePath(m.icon);
+          if (!iconPath) throw new Error('érvénytelen ikon');
+          const bytes = await state.fs.readFile(`${dir}/${iconPath}`);
+          const type = iconPath.toLowerCase().endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+          app.iconUrl = URL.createObjectURL(new Blob([bytes], { type }));
+        }
+        apps.push(app);
+      } catch (err) {
+        apps.push({ manifest: { id: e.name, name: e.name, icon: '⚠️' }, dir, error: String(err.message || err) });
+      }
+    }
+    apps.sort((a, b) => (a.manifest.name || '').localeCompare(b.manifest.name || '', 'hu'));
+    for (const old of state.apps) if (old.iconUrl) URL.revokeObjectURL(old.iconUrl);
+    state.apps = apps;
+    renderDesktop();
+  }
+
+  /** The app's icon as a DOM node: an <img> for icon files, otherwise the emoji. */
+  function iconNode(app, cls = 'glyph') {
+    if (app.iconUrl) {
+      const img = document.createElement('img');
+      img.src = app.iconUrl;
+      img.alt = '';
+      img.className = cls;
+      return img;
+    }
+    const span = document.createElement('span');
+    span.className = cls;
+    span.textContent = app.error ? '⚠️' : (app.manifest.icon || '🧩');
+    return span;
+  }
+
+  function renderDesktop() {
+    const desk = $('desktop');
+    desk.replaceChildren();
+    for (const app of state.apps) {
+      const b = document.createElement('button');
+      b.className = 'icon' + (app.error ? ' broken' : '');
+      b.title = app.error ? `Hibás app: ${app.error}` : (app.manifest.name || app.manifest.id);
+      const n = document.createElement('span');
+      n.textContent = app.manifest.name || app.manifest.id;
+      b.append(iconNode(app), n);
+      b.addEventListener('dblclick', () => launch(app));
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter') launch(app); });
+      desk.append(b);
+    }
+    if (state.apps.length === 0) {
+      const p = document.createElement('p');
+      p.style.cssText = 'grid-column: 1 / -1; color: var(--muted)';
+      p.textContent = 'Nincs app az apps/ mappában.';
+      desk.append(p);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Windows
+  // ---------------------------------------------------------------------------
+  /**
+   * Starts an app, or focuses it when it already runs.
+   * @param {{ openPath?: string }} opts  a file (relative to files/) to hand to the app
+   */
+  async function launch(app, opts = {}) {
+    if (app.error) { alert(`Ez az app nem indítható:\n${app.error}`); return; }
+    const existing = state.windows.find((w) => w.app === app);
+    if (existing) {
+      focusWin(existing);
+      if (opts.openPath) deliverOpen(existing, opts.openPath);
+      return;
+    }
+
+    const m = app.manifest;
+    const level = await resolvePermissions(app);
+    let module, files;
+    try {
+      const bytes = await state.fs.readFile(`${app.dir}/${m.entry}`);
+      module = await WebAssembly.compile(bytes);
+      files = await state.fs.readTree(`data/${m.id}`);
+    } catch (err) {
+      alert(`Nem sikerült betölteni: ${m.name}\n${err.message || err}`);
+      return;
+    }
+    const win = createWindow(app);
+    win.vfs = new AppVfs(m.id, files);
+    win.level = level;
+    startProcess(win, module, files);
+    if (opts.openPath) deliverOpen(win, opts.openPath);
+  }
+
+  function createWindow(app) {
+    const m = app.manifest;
+    const desk = $('desktop').getBoundingClientRect();
+    const n = state.windows.length;
+    const ww = Math.min(m.window?.width || 640, desk.width - 40);
+    const wh = Math.min((m.window?.height || 420) + 30, desk.height - 40);
+
+    const el = document.createElement('div');
+    el.className = 'win';
+    el.style.left = `${40 + (n % 6) * 28}px`;
+    el.style.top = `${30 + (n % 6) * 28}px`;
+    el.style.width = `${ww}px`;
+    el.style.height = `${wh}px`;
+    el.innerHTML = `
+      <div class="titlebar"><span class="i"></span><span class="t"></span>
+        <button class="min" title="Kis méret">–</button>
+        <button class="close" title="Bezárás">×</button></div>
+      <div class="body"><canvas tabindex="0"></canvas></div>`;
+    el.querySelector('.i').append(iconNode(app, 'ico'));
+    el.querySelector('.t').textContent = m.name || m.id;
+    document.body.append(el);
+
+    const taskBtn = document.createElement('button');
+    const taskLabel = document.createElement('span');
+    taskLabel.textContent = ` ${m.name || m.id}`;
+    taskBtn.append(iconNode(app, 'ico'), taskLabel);
+    $('tasks').append(taskBtn);
+
+    const win = {
+      id: state.nextId++, app, el, taskBtn, taskLabel,
+      level: 0,                 // granted files: level (0 none, 1 read, 2 write, 3 manage)
+      fileGrants: new Set(),    // per-file access from dialogs / open-with
+      canvas: el.querySelector('canvas'),
+      body: el.querySelector('.body'),
+      ctx2d: null, gl: null, vfs: null,
+      proc: null,               // the app's Worker (or main-thread channel), see startProcess
+      info: null,               // what the app offers, from its 'ready' message
+      mode: MODE_FB, dpr: 1, hostMs: 0,
+      w: 0, h: 0,               // size the app was last asked to lay out for
+      alive: false, needsBlit: false,
+      last: null,               // latest picture from the app, redrawn when needed
+      inflight: false,          // a frame/resize request is waiting for its answer
+      sentAt: 0,
+      pendingResize: false,
+      pendingOpen: [],          // files to open once the app is ready
+      drops: new Map(),         // dropped files waiting for IMPORT: id → [{ path, bytes | dir }]
+      hangEl: null,
+    };
+    // The drawing context (2d or webgl2) is created once the render mode is known.
+    state.windows.push(win);
+
+    taskBtn.addEventListener('click', () => {
+      if (state.focused === win && !el.classList.contains('minimized')) minimize(win);
+      else focusWin(win);
+    });
+    el.querySelector('.close').addEventListener('click', () => closeWin(win));
+    el.querySelector('.min').addEventListener('click', () => minimize(win));
+    el.addEventListener('mousedown', () => focusWin(win), true);
+    wireDrag(win, el.querySelector('.titlebar'));
+    wireInput(win);
+    wireDrop(win);
+
+    new ResizeObserver(() => resizeWin(win)).observe(win.body);
+    measure(win);
+    focusWin(win);
+    return win;
+  }
+
+  /**
+   * Measures the window body. Returns true if the size the app should lay out
+   * for changed. The canvas itself only changes with the first frame of the
+   * new size (see present), so resizing never shows an empty canvas.
+   */
+  function measure(win) {
+    const w = Math.max(1, Math.floor(win.body.clientWidth));
+    const h = Math.max(1, Math.floor(win.body.clientHeight));
+    // Only mesh mode renders at device resolution; framebuffers stay at 1×.
+    const dpr = win.mode === MODE_MESH ? (window.devicePixelRatio || 1) : 1;
+    if (w === win.w && h === win.h && dpr === win.dpr) return false;
+    const scaleChanged = dpr !== win.dpr;
+    win.w = w;
+    win.h = h;
+    win.dpr = dpr;
+    if (scaleChanged && win.alive && win.info.scale) post(win, { t: 'scale', dpr });
+    return true;
+  }
+
+  function resizeWin(win) {
+    if (!measure(win) || !win.alive) return;
+    requestResize(win);
+  }
+
+  /** Asks for a frame at the new size; while a request is out, the latest size waits for it. */
+  function requestResize(win) {
+    if (win.inflight) { win.pendingResize = true; return; }
+    win.pendingResize = false;
+    send(win, { t: 'resize', w: win.w, h: win.h });
+  }
+
+  /** A frame or resize request; at most one is out per window (backpressure). */
+  function send(win, msg) {
+    win.inflight = true;
+    win.sentAt = performance.now();
+    post(win, msg);
+  }
+
+  /** Puts the app's latest picture on screen. */
+  function present(win) {
+    const o = win.last;
+    win.needsBlit = false;
+    if (!o || !win.alive) return;
+    try {
+      const t0 = performance.now();
+      const cw = Math.round(o.w * o.dpr), ch = Math.round(o.h * o.dpr);
+      if (win.canvas.width !== cw || win.canvas.height !== ch) {
+        win.canvas.width = cw;
+        win.canvas.height = ch;
+        win.canvas.style.width = `${o.w}px`;
+        win.canvas.style.height = `${o.h}px`;
+      }
+      if (win.mode === MODE_MESH) {
+        win.gl.draw(o.buf, 0, o.len, o.w, o.h, o.dpr);
+      } else {
+        win.ctx2d.putImageData(new ImageData(new Uint8ClampedArray(o.buf, 0, o.w * o.h * 4), o.w, o.h), 0, 0);
+      }
+      win.hostMs = performance.now() - t0;
+    } catch (err) {
+      crash(win, err);
+    }
+  }
+
+  function focusWin(win) {
+    win.el.classList.remove('minimized');
+    win.el.style.zIndex = ++state.z;
+    if (state.focused !== win) {
+      if (state.focused) {
+        state.focused.el.classList.remove('focused');
+        state.focused.taskBtn.classList.remove('active');
+        sendEvent(state.focused, 6, 0, 0, 0);
+      }
+      state.focused = win;
+      win.el.classList.add('focused');
+      win.taskBtn.classList.add('active');
+      sendEvent(win, 6, 1, 0, 0);
+    }
+    win.canvas.focus({ preventScroll: true });
+  }
+
+  function minimize(win) {
+    win.el.classList.add('minimized');
+    if (state.focused === win) {
+      win.el.classList.remove('focused');
+      win.taskBtn.classList.remove('active');
+      sendEvent(win, 6, 0, 0, 0);
+      state.focused = null;
+    }
+  }
+
+  async function closeWin(win, force = false) {
+    if (win.closing) return;
+    win.closing = true;
+    // A responsive app answers 'close' after everything it sent before, so its
+    // last data/ writes are in the VFS before the worker stops.
+    if (win.proc && win.alive && !force) {
+      await new Promise((res) => {
+        win.onClosed = res;
+        post(win, { t: 'close' });
+        setTimeout(res, 500);
+      });
+    }
+    win.alive = false;
+    stopProcess(win);
+    win.fileGrants.clear();
+    if (win.vfs) await win.vfs.flush();
+    win.el.remove();
+    win.taskBtn.remove();
+    state.windows = state.windows.filter((w) => w !== win);
+    if (state.focused === win) state.focused = null;
+    updateSync();
+  }
+
+  function wireDrag(win, bar) {
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      const sx = e.clientX, sy = e.clientY;
+      const ox = win.el.offsetLeft, oy = win.el.offsetTop;
+      bar.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        win.el.style.left = `${Math.max(-win.el.offsetWidth + 80, ox + ev.clientX - sx)}px`;
+        win.el.style.top = `${Math.max(0, oy + ev.clientY - sy)}px`;
+      };
+      const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); };
+      bar.addEventListener('pointermove', move);
+      bar.addEventListener('pointerup', up);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Input → ABI events
+  // ---------------------------------------------------------------------------
+  const NAMED_KEYS = {
+    Backspace: 8, Tab: 9, Enter: 13, Escape: 27, PageUp: 33, PageDown: 34,
+    End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46,
+  };
+
+  function mods(e) { return (e.ctrlKey || e.metaKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0); }
+
+  function wireInput(win) {
+    const c = win.canvas;
+    const pos = (e) => {
+      const r = c.getBoundingClientRect();
+      return [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)];
+    };
+    c.addEventListener('mousedown', (e) => { const [x, y] = pos(e); sendEvent(win, 2, x, y, e.button); e.preventDefault(); c.focus(); });
+    c.addEventListener('mouseup', (e) => { const [x, y] = pos(e); sendEvent(win, 3, x, y, e.button); });
+    c.addEventListener('mousemove', (e) => { const [x, y] = pos(e); sendEvent(win, 4, x, y, e.buttons); });
+    c.addEventListener('mouseleave', () => sendEvent(win, 8, 0, 0, 0));
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('wheel', (e) => {
+      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? win.h : 1;
+      sendEvent(win, 5, Math.round(e.deltaX * k), Math.round(e.deltaY * k), 0);
+      e.preventDefault();
+    }, { passive: false });
+    c.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      const m = mods(e);
+      // Let the browser turn Ctrl+V into a paste event; keep F5/F12 working.
+      const isPaste = (m & 1) && e.key.toLowerCase() === 'v';
+      if (e.key === 'F5' || e.key === 'F12') return;
+      const named = NAMED_KEYS[e.key];
+      if (named) sendEvent(win, 1, named, 0, m);
+      else if ([...e.key].length === 1) sendEvent(win, 1, 0, e.key.codePointAt(0), m);
+      else return;
+      if (!isPaste) e.preventDefault();
+    });
+  }
+
+  document.addEventListener('paste', (e) => {
+    const win = state.focused;
+    if (!win || document.activeElement !== win.canvas) return;
+    const text = e.clipboardData?.getData('text/plain');
+    if (text) { sendText(win, text); e.preventDefault(); }
+  });
+
+  function wireDrop(win) {
+    const el = win.el;
+    el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('dragover'); });
+    el.addEventListener('dragleave', () => el.classList.remove('dragover'));
+    el.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      el.classList.remove('dragover');
+      if (win.alive && win.info.prefix === 'fx_') {
+        // ABI v2: the app decides where the drop goes (files_request IMPORT).
+        const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+        const plain = [...e.dataTransfer.files];
+        const items = await collectDrop(entries, plain);
+        if (!items.length || !win.alive) return;
+        const id = nextDrop++;
+        win.drops.set(id, items);
+        setTimeout(() => win.drops.delete(id), DROP_KEEP_MS);
+        sendEvent(win, EV_DROP, id, items.length, 0);
+        return;
+      }
+      const files = [];
+      for (const f of e.dataTransfer.files) {
+        const p = safePath(f.name);
+        if (!p) continue;
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        win.vfs.set(p, bytes);
+        files.push([p, bytes]);
+      }
+      if (files.length && win.alive) post(win, { t: 'data', files });
+    });
+  }
+  /**
+   * Reads dropped files and folders (all levels) into [{ path, bytes }] with
+   * relative paths; folders are { path, dir: true }. The entries must be taken
+   * from the event synchronously, before this runs.
+   */
+  async function collectDrop(entries, plainFiles) {
+    const out = [];
+    if (!entries.length) {
+      for (const f of plainFiles) out.push({ path: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+      return out.filter((x) => safePath(x.path));
+    }
+    async function walk(entry, prefix) {
+      const path = prefix + entry.name;
+      if (!safePath(path)) return;
+      if (entry.isFile) {
+        const f = await new Promise((res, rej) => entry.file(res, rej));
+        out.push({ path, bytes: new Uint8Array(await f.arrayBuffer()) });
+      } else if (entry.isDirectory) {
+        out.push({ path, dir: true });
+        const reader = entry.createReader();
+        for (;;) {
+          const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+          if (!batch.length) break;
+          for (const child of batch) await walk(child, path + '/');
+        }
+      }
+    }
+    for (const entry of entries) await walk(entry, '');
+    return out;
+  }
+
+  // Never let the browser navigate away to a dropped file.
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
+
+  function sendEvent(win, kind, a, b, c) {
+    if (win.alive) post(win, { t: 'event', kind, a: a | 0, b: b | 0, c: c | 0 });
+  }
+
+  function sendText(win, text) {
+    if (win.alive) post(win, { t: 'text', text });
+  }
+
+  // ---------------------------------------------------------------------------
+  // App processes (decision D10): each app runs in its own Worker and talks to
+  // the host with messages (ARCHITECTURE.md 3.1). The runtime is worker.js.
+  // ---------------------------------------------------------------------------
+  let workerUrl = null;
+  function runtimeUrl() {
+    if (!workerUrl) {
+      const src = `'use strict';(${window.FluxRuntime.toString()})(self);`;
+      workerUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    }
+    return workerUrl;
+  }
+
+  /** A Worker, or the same runtime on the main thread over a MessageChannel. */
+  function spawn() {
+    if (USE_WORKER && typeof Worker === 'function') {
+      try {
+        const w = new Worker(runtimeUrl());
+        return { kind: 'worker', post: (m, t) => w.postMessage(m, t), set onmessage(f) { w.onmessage = f; },
+          set onerror(f) { w.onerror = f; }, stop: () => w.terminate() };
+      } catch (err) {
+        console.warn('[fluxos] Worker nem indítható, az appok a főszálon futnak', err);
+      }
+    }
+    const ch = new MessageChannel();
+    window.FluxRuntime(ch.port2);
+    return { kind: 'thread', post: (m, t) => ch.port1.postMessage(m, t), set onmessage(f) { ch.port1.onmessage = f; },
+      set onerror(f) { /* errors arrive as 'crash' messages */ },
+      stop: () => { ch.port1.close(); ch.port2.close(); } };
+  }
+
+  function post(win, msg, transfer) {
+    if (win.proc) win.proc.post(msg, transfer || []);
+  }
+
+  function startProcess(win, module, files) {
+    const m = win.app.manifest;
+    const proc = spawn();
+    win.proc = proc;
+    proc.onmessage = (e) => onMessage(win, e.data);
+    proc.onerror = (e) => { e.preventDefault?.(); crash(win, e.message || 'A Worker hibával leállt'); };
+    measure(win);
+    post(win, {
+      t: 'init', id: m.id, module, abi: m.abi, w: win.w, h: win.h, level: win.level,
+      data: [...files], system: [...state.system], grants: [...win.fileGrants],
+      exts: [...new Set(state.apps.filter((a) => !a.error && a.manifest.exts).flatMap((a) => [...a.manifest.exts]))],
+    });
+  }
+
+  function stopProcess(win) {
+    if (!win.proc) return;
+    win.proc.stop();
+    win.proc = null;
+    win.inflight = false;
+    hideHang(win);
+  }
+
+  function onMessage(win, m) {
+    if (!win.proc) return;
+    const id = win.app.manifest.id;
+    switch (m.t) {
+      case 'ready':
+        win.info = m;
+        win.alive = true;
+        chooseMode(win);
+        requestResize(win);
+        for (const p of win.pendingOpen.splice(0)) deliverOpen(win, p);
+        break;
+      case 'output':
+        win.inflight = false;
+        hideHang(win);
+        if (m.buf) {
+          win.last = m;
+          present(win); // right away: a mesh frame may carry texture uploads
+        }
+        if (win.pendingResize && win.alive) requestResize(win);
+        break;
+      case 'log':
+        if (m.text.startsWith('PANIC')) win.panic = m.text;
+        (m.level === 'warn' ? console.warn : console.log)(`[${id}]`, m.text);
+        break;
+      case 'title':
+        win.el.querySelector('.t').textContent = m.text;
+        win.taskLabel.textContent = ` ${m.text}`;
+        break;
+      case 'clipboard': copyText(m.text); break;
+      case 'notify': toast(win, m.title, m.body); break;
+      case 'quit': closeWin(win); break;
+      case 'write': win.vfs.set(m.path, m.bytes); break;
+      case 'delete': win.vfs.delete(m.path); break;
+      case 'request':
+        if (m.kind === 'files') filesRequest(win, m.id, m.op, m.a, m.b);
+        else if (m.kind === 'open') openDialog(win, m.id, parseFilter(m.filter), m.multi);
+        else saveDialog(win, m.id, m.name, parseFilter(m.filter));
+        break;
+      case 'open_with': openWith(m.path); break;
+      case 'closed': if (win.onClosed) win.onClosed(); break;
+      case 'fail':
+      case 'crash':
+        if (m.panic) win.panic = m.panic;
+        crash(win, m.message);
+        break;
+      default:
+        console.warn(`[${id}] unknown message`, m);
+    }
+  }
+
+  /** Mesh mode when the app offers it and WebGL2 works; otherwise the framebuffer. */
+  function chooseMode(win) {
+    const info = win.info;
+    let mode = MODE_FB;
+    if ((info.modes & MODE_MESH) && !FORCE_FB && info.mesh) {
+      try {
+        win.gl = new window.FluxGL.MeshRenderer(win.canvas, { preserve: GL_PRESERVE });
+        win.gl.onRestore = () => { win.needsBlit = true; };
+        mode = MODE_MESH;
+      } catch (err) {
+        console.warn(`[${win.app.manifest.id}] WebGL2 nem elérhető, szoftveres renderelés`, err);
+      }
+    } else if (!(info.modes & MODE_FB)) {
+      crash(win, 'Az app csak mesh módot ismer, de ez a host vagy böngésző nem tudja');
+      return;
+    }
+    if (mode === MODE_FB) win.ctx2d = win.canvas.getContext('2d');
+    win.mode = mode;
+    win.dpr = 0; // force measure to apply the mode's scale
+    measure(win);
+    post(win, { t: 'mode', mode, dpr: win.dpr });
+    console.info(`[${win.app.manifest.id}] render mode: ${mode === MODE_MESH ? `mesh (WebGL2, ${win.dpr}×)` : 'framebuffer'}, ${win.proc.kind === 'worker' ? 'Worker' : 'főszál'}`);
+  }
+
+  function crash(win, err) {
+    if (win.crashed) return;
+    win.crashed = true;
+    console.error(`[${win.app.manifest.id}] crashed`, err);
+    win.alive = false;
+    stopProcess(win);
+    const d = document.createElement('div');
+    d.className = 'crash';
+    const detail = win.panic ? win.panic.replace(/^PANIC:\s*/, '') : (err && err.message ? err.message : err);
+    d.textContent = `Az app leállt.\n\n${detail}`;
+    win.body.append(d);
+  }
+
+  // --- Notifications (ABI v2 notify): toasts on the desktop -----------------
+  const TOAST_MS = 12000;
+  function toast(win, title, body) {
+    let box = $('toasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'toasts';
+      document.body.append(box);
+    }
+    const t = document.createElement('div');
+    t.className = 'toast';
+    const head = document.createElement('div');
+    head.className = 'toast-app';
+    head.append(iconNode(win.app, 'ico'), document.createTextNode(` ${win.app.manifest.name || win.app.manifest.id}`));
+    const close = document.createElement('button');
+    close.className = 'toast-x';
+    close.title = 'Bezárás';
+    close.textContent = '×';
+    head.append(close);
+    const h = document.createElement('div');
+    h.className = 'toast-title';
+    h.textContent = title.slice(0, 200);
+    const p = document.createElement('div');
+    p.className = 'toast-body';
+    p.textContent = body.slice(0, 500);
+    t.append(head, h, p);
+    box.append(t);
+    while (box.children.length > 5) box.firstChild.remove();
+    const remove = () => t.remove();
+    close.addEventListener('click', (e) => { e.stopPropagation(); remove(); });
+    t.addEventListener('click', () => { remove(); if (win.proc) focusWin(win); });
+    setTimeout(remove, TOAST_MS);
+  }
+
+  // --- Watchdog: a visible window that does not answer a frame request ------
+  function showHang(win) {
+    if (win.hangEl) return;
+    const d = document.createElement('div');
+    d.className = 'crash hang';
+    const name = win.app.manifest.name || win.app.manifest.id;
+    d.innerHTML = '<p></p><div class="hang-btns"><button class="wait">Várok</button><button class="kill">Bezárás</button></div>';
+    d.querySelector('p').textContent = `A(z) „${name}” nem válaszol.`;
+    d.querySelector('.wait').addEventListener('click', () => { hideHang(win); win.sentAt = performance.now(); });
+    d.querySelector('.kill').addEventListener('click', () => closeWin(win, true));
+    win.body.append(d);
+    win.hangEl = d;
+  }
+
+  function hideHang(win) {
+    if (win.hangEl) { win.hangEl.remove(); win.hangEl = null; }
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return; } catch { /* fall back */ }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(ta);
+    ta.select();
+    try { document.execCommand('copy'); } finally {
+      ta.remove();
+      state.focused?.canvas.focus();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // ABI v2: shared documents (files/), permissions, dialogs, open-with
+  // ---------------------------------------------------------------------------
+  const ST = { OK: 0, NOT_FOUND: -1, INVALID: -2, DENIED: -3, EXISTS: -4, IO: -5, CANCELLED: -6, READ_ONLY: -7 };
+  const OP = { READ: 1, WRITE: 2, LIST: 3, STAT: 4, MKDIR: 5, MOVE: 6, COPY: 7, TRASH: 8, EMPTY_TRASH: 9, IMPORT: 10 };
+  const LEVELS = ['files:read', 'files:write', 'files:manage']; // index + 1 = level
+  const TRASH_DIR = '.lomtar';
+  const EV_FILES_DONE = 9;
+  const EV_FILES_CHANGED = 10;
+  const EV_DROP = 11;
+  const DROP_KEEP_MS = 120_000;
+  let nextDrop = 1;
+
+  /** Runs `fn` after the current call returns: never re-enter wasm from an import. */
+  const later = (fn) => { Promise.resolve().then(fn).catch((e) => console.error('[fluxos]', e)); };
+
+  function permissionLevel(perms) {
+    if (!Array.isArray(perms)) throw new Error('a permissions lista kell legyen');
+    let lvl = 0;
+    for (const p of perms) {
+      const i = LEVELS.indexOf(p);
+      if (i < 0) throw new Error(`ismeretlen engedély: ${p}`);
+      lvl = Math.max(lvl, i + 1);
+    }
+    return lvl;
+  }
+
+  function handledExtensions(handles) {
+    const out = new Set();
+    for (const h of handles) for (const e of h.ext || []) out.add(String(e).toLowerCase().replace(/^\./, ''));
+    return out;
+  }
+
+  const LEVEL_TEXT = ['', 'a dokumentumaid olvasását', 'a dokumentumaid olvasását és módosítását',
+    'a dokumentumaid kezelését (áthelyezést a lomtárba is)'];
+
+  /** Asks for missing permissions before launch; returns the granted level. */
+  async function resolvePermissions(app) {
+    const m = app.manifest;
+    const stored = permissionLevel(state.grants.apps[m.id] || []);
+    if (m.level <= stored) return m.level;
+    const answer = await window.FluxDialogs.confirm({
+      title: `${m.name || m.id} — engedély`,
+      message: `A(z) „${m.name || m.id}” app ${LEVEL_TEXT[m.level]} kéri a files/ mappában.`,
+      buttons: [
+        { label: 'Nem', value: 'no' },
+        { label: 'Csak most', value: 'once' },
+        { label: 'Engedélyezem', value: 'always', primary: true },
+      ],
+      cancelValue: 'no',
+    });
+    if (answer === 'always') {
+      state.grants.apps[m.id] = [LEVELS[m.level - 1]];
+      await saveGrants();
+      return m.level;
+    }
+    return answer === 'once' ? m.level : stored;
+  }
+
+  async function saveGrants() {
+    if (!state.fs.writable) return;
+    try {
+      await state.fs.writeFile('system/grants.json', enc.encode(JSON.stringify(state.grants, null, 2) + '\n'));
+    } catch (e) {
+      console.error('[fluxos] grants.json write failed', e);
+    }
+  }
+
+  /** Path in the shared space (relative to files/); '' (the root) only if allowed. */
+  function sharedPath(p, allowRoot = false) {
+    if (p === '' && allowRoot) return '';
+    return safePath(p);
+  }
+  const inTrash = (p) => p === TRASH_DIR || p.startsWith(TRASH_DIR + '/');
+  const full = (p) => (p ? `files/${p}` : 'files');
+  const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+  const extOf = (p) => { const n = baseName(p); const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
+
+  function canRead(win, p) {
+    return (win.level >= 1 && (!inTrash(p) || win.level >= 3)) || win.fileGrants.has(p);
+  }
+  function canWrite(win, p) {
+    return (win.level >= 2 && (!inTrash(p) || win.level >= 3)) || win.fileGrants.has(p);
+  }
+
+  class FsError extends Error {
+    constructor(status) { super(`status ${status}`); this.status = status; }
+  }
+
+  function statusOf(err) {
+    if (err instanceof FsError) return err.status;
+    switch (err && err.name) {
+      case 'NotFoundError': return ST.NOT_FOUND;
+      case 'TypeMismatchError': return ST.NOT_FOUND;
+      case 'InvalidModificationError': return ST.EXISTS;
+      case 'NoModificationAllowedError': return ST.READ_ONLY;
+      default: return err && err.message === 'read-only' ? ST.READ_ONLY : ST.IO;
+    }
+  }
+
+  async function exists(p) {
+    try { await state.fs.stat(full(p)); return true; } catch { return false; }
+  }
+
+  async function copyTree(from, to) {
+    const st = await state.fs.stat(full(from));
+    if (st.kind === 'file') {
+      await state.fs.writeFile(full(to), await state.fs.readFile(full(from)));
+      return;
+    }
+    await state.fs.mkdir(full(to));
+    for (const e of await state.fs.entries(full(from))) await copyTree(`${from}/${e.name}`, `${to}/${e.name}`);
+  }
+
+  function listing(entries) {
+    entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'hu') : a.kind === 'directory' ? -1 : 1));
+    return entries.map((e) => `${e.kind === 'directory' ? 'd' : 'f'}\t${e.size}\t${Math.round(e.mtime)}\t${e.name}\n`).join('');
+  }
+
+  /** Answers a request the app started (the id comes from the app's runtime). */
+  function done(win, id, status, bytes = new Uint8Array(), grant = []) {
+    if (win.alive) post(win, { t: 'done', id, status, bytes, grant });
+  }
+
+  /** The app's runtime mirrors this window's file grants (for open_with). */
+  function syncGrants(win) {
+    if (win.alive) post(win, { t: 'grants', list: [...win.fileGrants] });
+  }
+
+  /** Runs an async files/ operation for the app. */
+  function filesRequest(win, id, op, rawA, b) {
+    const finish = (status, bytes = new Uint8Array()) => done(win, id, status, bytes);
+    later(async () => {
+      try {
+        finish(ST.OK, await runOp(win, op, rawA, b));
+      } catch (err) {
+        if (!(err instanceof FsError)) console.warn(`[${win.app.manifest.id}] files op ${op} failed`, err);
+        finish(statusOf(err));
+      }
+    });
+  }
+
+  async function runOp(win, op, rawA, b) {
+    if (op === OP.EMPTY_TRASH) return emptyTrash(win);
+    if (op === OP.IMPORT) return importDrop(win, rawA, b);
+    const a = sharedPath(rawA, op === OP.LIST);
+    if (a === null) throw new FsError(ST.INVALID);
+    const mutating = [OP.WRITE, OP.MKDIR, OP.MOVE, OP.COPY, OP.TRASH].includes(op);
+    const need = (ok) => { if (!ok) throw new FsError(ST.DENIED); };
+    let to = null;
+    if (op === OP.MOVE || op === OP.COPY) {
+      to = sharedPath(dec.decode(b));
+      if (to === null) throw new FsError(ST.INVALID);
+    }
+
+    switch (op) {
+      case OP.READ: need(canRead(win, a)); break;
+      case OP.STAT: need(canRead(win, a)); break;
+      case OP.LIST: need(win.level >= 1 && (!inTrash(a) || win.level >= 3)); break;
+      case OP.WRITE: need(canWrite(win, a)); break;
+      case OP.MKDIR: need(win.level >= 2 && !inTrash(a)); break;
+      case OP.MOVE:
+      case OP.COPY: need(win.level >= 2 && ((!inTrash(a) && !inTrash(to)) || win.level >= 3)); break;
+      case OP.TRASH: need(win.level >= 3 && !inTrash(a)); break;
+      default: throw new FsError(ST.INVALID);
+    }
+    if (mutating && !state.fs.writable) throw new FsError(ST.READ_ONLY);
+
+    let out = new Uint8Array();
+    switch (op) {
+      case OP.READ:
+        out = await state.fs.readFile(full(a));
+        break;
+      case OP.STAT: {
+        const st = await state.fs.stat(full(a));
+        out = enc.encode(listing([{ name: baseName(a), ...st }]));
+        break;
+      }
+      case OP.LIST: {
+        let entries;
+        try {
+          entries = await state.fs.entries(full(a));
+        } catch (e) {
+          if (a || statusOf(e) !== ST.NOT_FOUND) throw e;
+          entries = []; // files/ does not exist yet: an empty root
+        }
+        if (!a && win.level < 3) entries = entries.filter((e) => e.name !== TRASH_DIR);
+        out = enc.encode(listing(entries));
+        break;
+      }
+      case OP.WRITE:
+        if (await exists(a) && (await state.fs.stat(full(a))).kind === 'directory') throw new FsError(ST.EXISTS);
+        await state.fs.writeFile(full(a), b);
+        break;
+      case OP.MKDIR:
+        if (await exists(a)) throw new FsError(ST.EXISTS);
+        await state.fs.mkdir(full(a));
+        break;
+      case OP.MOVE:
+      case OP.COPY:
+        if (!(await exists(a))) throw new FsError(ST.NOT_FOUND);
+        if (await exists(to)) throw new FsError(ST.EXISTS);
+        if (to === a || to.startsWith(a + '/')) throw new FsError(ST.INVALID);
+        await copyTree(a, to);
+        if (op === OP.MOVE) {
+          await state.fs.remove(full(a));
+          if (win.fileGrants.delete(a)) { win.fileGrants.add(to); syncGrants(win); }
+        }
+        break;
+      case OP.TRASH: {
+        if (!(await exists(a))) throw new FsError(ST.NOT_FOUND);
+        const dest = `${TRASH_DIR}/${Date.now()}-${baseName(a)}`;
+        await copyTree(a, dest);
+        await state.fs.remove(full(a));
+        out = enc.encode(dest);
+        break;
+      }
+    }
+    if (mutating) notifyFilesChanged();
+    return out;
+  }
+
+  /** Writes a drop into a files/ folder; taken names get " (2)", " (3)"… */
+  async function importDrop(win, rawDir, b) {
+    const dir = sharedPath(rawDir, true);
+    if (dir === null) throw new FsError(ST.INVALID);
+    if (!(win.level >= 2 && !inTrash(dir))) throw new FsError(ST.DENIED);
+    if (!state.fs.writable) throw new FsError(ST.READ_ONLY);
+    const id = Number(dec.decode(b));
+    const items = win.drops.get(id);
+    if (!items) throw new FsError(ST.NOT_FOUND);
+    win.drops.delete(id);
+    if (dir && !(await exists(dir))) throw new FsError(ST.NOT_FOUND);
+    const join = (n) => (dir ? `${dir}/${n}` : n);
+    const renamed = new Map(); // top-level name → path it got
+    const written = [];
+    for (const it of items) {
+      const slash = it.path.indexOf('/');
+      const top = slash < 0 ? it.path : it.path.slice(0, slash);
+      const rest = slash < 0 ? '' : it.path.slice(slash);
+      if (!renamed.has(top)) {
+        const dot = top.lastIndexOf('.');
+        const [stem, ext] = dot > 0 ? [top.slice(0, dot), top.slice(dot)] : [top, ''];
+        let cand = join(top);
+        for (let k = 2; await exists(cand); k++) cand = join(`${stem} (${k})${ext}`);
+        renamed.set(top, cand);
+        written.push(cand);
+      }
+      const target = renamed.get(top) + rest;
+      if (it.dir) {
+        if (!(await exists(target))) await state.fs.mkdir(full(target));
+      } else {
+        await state.fs.writeFile(full(target), it.bytes);
+      }
+    }
+    notifyFilesChanged();
+    return enc.encode(written.join('\n'));
+  }
+
+  /** The only permanent deletion: emptying the trash, after the user confirms it in the host's own dialog. */
+  async function emptyTrash(win) {
+    if (win.level < 3) throw new FsError(ST.DENIED);
+    if (!state.fs.writable) throw new FsError(ST.READ_ONLY);
+    let items = [];
+    try { items = await state.fs.entries(full(TRASH_DIR)); } catch (e) { if (statusOf(e) !== ST.NOT_FOUND) throw e; }
+    if (!items.length) return new Uint8Array();
+    const name = win.app.manifest.name || win.app.manifest.id;
+    const answer = await window.FluxDialogs.confirm({
+      title: 'Lomtár ürítése',
+      message: `A(z) „${name}” app a lomtár végleges ürítését kéri (${items.length} elem). Ez nem vonható vissza.`,
+      buttons: [{ label: 'Mégse', value: 'no' }, { label: 'Végleges törlés', value: 'yes', primary: true }],
+      cancelValue: 'no',
+    });
+    if (answer !== 'yes') throw new FsError(ST.CANCELLED);
+    await state.fs.remove(full(TRASH_DIR));
+    notifyFilesChanged();
+    return new Uint8Array();
+  }
+
+  function notifyFilesChanged() {
+    for (const w of state.windows) {
+      if (w.alive && w.level >= 1) sendEvent(w, EV_FILES_CHANGED, 0, 0, 0);
+    }
+  }
+
+  function parseFilter(s) {
+    return s.split(',').map((x) => x.trim().toLowerCase().replace(/^\./, '')).filter(Boolean);
+  }
+
+  /** Lists a folder for the host's own file dialogs (trash hidden). */
+  async function dialogList(dir) {
+    const entries = await state.fs.entries(full(dir)).catch((e) => {
+      if (!dir && statusOf(e) === ST.NOT_FOUND) return []; // no files/ yet
+      throw e;
+    });
+    return dir ? entries : entries.filter((e) => e.name !== TRASH_DIR);
+  }
+
+  function dialogOptions(win, extra) {
+    const name = win.app.manifest.name || win.app.manifest.id;
+    return {
+      list: dialogList,
+      exists,
+      mkdir: async (p) => {
+        if (!state.fs.writable) throw new Error('csak olvasható mód');
+        await state.fs.mkdir(full(p));
+        notifyFilesChanged();
+      },
+      ...extra,
+      title: `${name} — ${extra.title}`,
+    };
+  }
+
+  /** The user's choice is the permission: chosen files become accessible to this window. */
+  function openDialog(win, id, filter, multi) {
+    later(async () => {
+      const paths = await window.FluxDialogs.pickFile(dialogOptions(win, { title: 'Megnyitás', mode: 'open', filter, multi }));
+      if (!win.alive) return;
+      if (!paths) { done(win, id, ST.CANCELLED); return; }
+      for (const p of paths) win.fileGrants.add(p);
+      done(win, id, ST.OK, enc.encode(paths.join('\n')), paths);
+      focusWin(win);
+    });
+  }
+
+  function saveDialog(win, id, suggested, filter) {
+    later(async () => {
+      const paths = await window.FluxDialogs.pickFile(dialogOptions(win, { title: 'Mentés', mode: 'save', filter, suggested }));
+      if (!win.alive) return;
+      if (!paths) { done(win, id, ST.CANCELLED); return; }
+      win.fileGrants.add(paths[0]);
+      done(win, id, ST.OK, enc.encode(paths[0]), [paths[0]]);
+      focusWin(win);
+    });
+  }
+
+  /** Apps whose manifest handles this file's extension. */
+  function appsFor(p) {
+    const ext = extOf(p);
+    return ext ? state.apps.filter((a) => !a.error && a.manifest.exts && a.manifest.exts.has(ext)) : [];
+  }
+
+  /** Opens a shared file in its associated app (asks when several apps could). */
+  async function openWith(p) {
+    const ext = extOf(p);
+    const handlers = appsFor(p);
+    if (!handlers.length) return;
+    let app = handlers.find((a) => a.manifest.id === state.grants.associations[ext]);
+    if (!app && handlers.length === 1) app = handlers[0];
+    if (!app) {
+      const r = await window.FluxDialogs.chooseApp({
+        title: `Megnyitás ezzel: ${baseName(p)}`,
+        apps: handlers.map((a) => ({ id: a.manifest.id, name: a.manifest.name || a.manifest.id, icon: () => iconNode(a) })),
+        rememberLabel: `Mindig ezzel nyissa meg a .${ext} fájlokat`,
+      });
+      if (!r) return;
+      app = handlers.find((a) => a.manifest.id === r.id);
+      if (r.always) {
+        state.grants.associations[ext] = r.id;
+        await saveGrants();
+      }
+    }
+    await launch(app, { openPath: p });
+  }
+
+  /** Grants the file to the window and calls its fx_open, if it has one. */
+  function deliverOpen(win, p) {
+    win.fileGrants.add(p);
+    if (!win.alive) {
+      if (!win.crashed) win.pendingOpen.push(p); // delivered once the app is ready
+      return;
+    }
+    if (!win.info.open) {
+      console.warn(`[${win.app.manifest.id}] has no ${win.info.prefix}open export; file not delivered: ${p}`);
+      syncGrants(win);
+      return;
+    }
+    post(win, { t: 'open', path: p });
+  }
+
+  /** Loads system/ (read-only for apps) and the grants record at mount time. */
+  async function loadSystem() {
+    state.system = new Map();
+    state.grants = { apps: {}, associations: {} };
+    let tree;
+    try { tree = await state.fs.readTree('system'); } catch { tree = new Map(); }
+    for (const [p, bytes] of tree) {
+      if (p === 'grants.json') {
+        try {
+          const g = JSON.parse(dec.decode(bytes));
+          state.grants = { apps: g.apps || {}, associations: g.associations || {} };
+        } catch (e) {
+          console.warn('[fluxos] system/grants.json is not valid JSON; ignoring it', e);
+        }
+      } else {
+        state.system.set(p, bytes);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Render loop
+  // ---------------------------------------------------------------------------
+  function tick(t) {
+    const now = performance.now();
+    for (const win of state.windows) {
+      if (!win.alive) continue;
+      if (win.el.classList.contains('minimized')) {
+        // Minimized apps still get a frame once a second, so their timers
+        // (e.g. reminders) run; no watchdog while nobody can see them.
+        if (!win.inflight && now - win.sentAt >= MINIMIZED_FRAME_MS) send(win, { t: 'frame', time: t, hostMs: win.hostMs });
+        continue;
+      }
+      if (win.needsBlit) present(win); // e.g. the WebGL context came back
+      if (win.inflight) {
+        if (now - win.sentAt > HANG_MS) showHang(win);
+        continue;
+      }
+      // A moved-to-another-monitor window may change its pixel ratio.
+      if (win.mode === MODE_MESH && (window.devicePixelRatio || 1) !== win.dpr) measure(win) && (win.pendingResize = true);
+      if (win.pendingResize) requestResize(win);
+      else send(win, { t: 'frame', time: t, hostMs: win.hostMs });
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function clock() {
+    const d = new Date();
+    $('clock').textContent = d.toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mounting (decision D6)
+  // ---------------------------------------------------------------------------
+  const idb = {
+    open() {
+      return new Promise((res, rej) => {
+        const r = indexedDB.open('fluxos', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+    },
+    async get(k) {
+      const db = await this.open();
+      return new Promise((res) => {
+        const r = db.transaction('kv').objectStore('kv').get(k);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(undefined);
+      });
+    },
+    async set(k, v) {
+      const db = await this.open();
+      return new Promise((res) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(v, k);
+        tx.oncomplete = () => res();
+        tx.onerror = () => res();
+      });
+    },
+  };
+
+  async function mount(fs) {
+    state.fs = fs;
+    $('mount').hidden = true;
+    document.title = `FluxOS — ${fs.name}`;
+    updateSync();
+    await loadSystem();
+    await discoverApps();
+  }
+
+  async function mountHandle(handle, remember = true) {
+    if (remember) await idb.set('root', handle).catch(() => {});
+    await mount(new HandleFS(handle));
+  }
+
+  async function initMount() {
+    const note = $('mount-note');
+    if (!('showDirectoryPicker' in window)) {
+      $('btn-open').hidden = true;
+      note.textContent = 'Ez a böngésző nem tud mappát írásra megnyitni, ezért csak olvasható módban fut (a változások nem mentődnek). Írható módhoz Chrome vagy Edge kell.';
+    }
+
+    $('btn-open').addEventListener('click', async () => {
+      try {
+        const h = await window.showDirectoryPicker({ id: 'fluxos', mode: 'readwrite' });
+        await mountHandle(h);
+      } catch (err) {
+        if (err.name !== 'AbortError') note.textContent = `Hiba: ${err.message}`;
+      }
+    });
+
+    $('inp-readonly').addEventListener('change', (e) => {
+      if (e.target.files.length) mount(new FileListFS(e.target.files));
+    });
+
+    const saved = await idb.get('root').catch(() => undefined);
+    if (saved && saved.queryPermission) {
+      const resume = $('btn-resume');
+      resume.textContent = `Folytatás: ${saved.name}`;
+      resume.hidden = false;
+      resume.addEventListener('click', async () => {
+        const opts = { mode: 'readwrite' };
+        let perm = await saved.queryPermission(opts);
+        if (perm !== 'granted') perm = await saved.requestPermission(opts);
+        if (perm === 'granted') await mountHandle(saved, false);
+        else note.textContent = 'Nincs engedély a mappához. Nyisd meg újra.';
+      });
+    }
+  }
+
+  $('btn-home').addEventListener('click', () => {
+    for (const w of state.windows) minimize(w);
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if (state.fs?.writable && pendingWrites() > 0) {
+      for (const w of state.windows) w.vfs?.flush();
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  // Exposed for debugging and automated tests.
+  window.FluxOS = {
+    state, mountHandle,
+    launch: (id, opts) => launch(state.apps.find((a) => a.manifest.id === id), opts),
+    /** Starts a runtime with no app and reports how it runs ('worker' or 'thread'). */
+    probeRuntime: () => new Promise((res) => {
+      const p = spawn();
+      p.onmessage = (e) => { p.stop(); res(e.data.t === 'closed' ? p.kind : 'error'); };
+      p.post({ t: 'close' });
+    }),
+  };
+
+  initMount();
+  clock();
+  setInterval(clock, 10_000);
+  requestAnimationFrame(tick);
+})();

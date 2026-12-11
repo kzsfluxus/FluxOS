@@ -1,0 +1,4 @@
+# WebAssembly SIMD for every wasm build (Chrome/Edge 91+, Firefox 89+, Safari 16.4+).
+# Smaller and faster code; the software rasterizer fallback benefits most.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

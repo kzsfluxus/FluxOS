@@ -1,0 +1,9 @@
+{
+  "id": "egui-spike",
+  "name": "egui próba",
+  "icon": "🧪",
+  "version": "0.2.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 960, "height": 600 }
+}

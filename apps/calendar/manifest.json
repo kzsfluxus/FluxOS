@@ -1,0 +1,9 @@
+{
+  "id": "calendar",
+  "name": "Naptár",
+  "icon": "icon.svg",
+  "version": "0.2.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 980, "height": 620 }
+}

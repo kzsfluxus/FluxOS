@@ -1,0 +1,783 @@
+//! File manager state machine over the asynchronous files API.
+//!
+//! The UI calls actions (navigate, paste, trash, …) and [`Model::update`] once
+//! per frame; operations run in the host and the listing refreshes when they
+//! finish or when another app changes files/.
+
+use fluxos_egui::data;
+use fluxos_egui::files::{self, Entry, Error, Pending};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const TRASH: &str = ".lomtar";
+const TRASH_INDEX: &str = "trash-index.tsv";
+pub const PREVIEW_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Documents,
+    Trash,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortKey {
+    Name,
+    Size,
+    Modified,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    pub paths: Vec<String>,
+    pub cut: bool,
+}
+
+pub enum PreviewData {
+    Loading,
+    Text(String),
+    Image { width: usize, height: usize, rgba: Vec<u8> },
+    TooLarge,
+    Unsupported,
+    Failed(String),
+}
+
+pub struct Preview {
+    pub path: String,
+    pub data: PreviewData,
+    /// Bumped when the content changes, so the UI re-uploads its texture.
+    pub generation: u64,
+}
+
+enum Job {
+    Unit { what: String, op: Pending<()>, after: AfterUnit },
+    Trash { original: String, op: Pending<String> },
+    Preview { path: String, op: Pending<Vec<u8>> },
+    Import { op: Pending<Vec<String>> },
+}
+
+enum Done {
+    Unit(Result<(), Error>),
+    Trash(Result<String, Error>),
+    Preview(Result<Vec<u8>, Error>),
+    Import(Result<Vec<String>, Error>),
+}
+
+enum AfterUnit {
+    Nothing,
+    /// A restore finished: forget the trash index entry.
+    Restored(String),
+}
+
+pub struct Model {
+    pub place: Place,
+    /// Current folder relative to files/ ("" is the root). In the trash it is ".lomtar".
+    pub dir: String,
+    pub entries: Vec<Entry>,
+    pub selected: BTreeSet<String>,
+    pub sort: (SortKey, bool),
+    pub clipboard: Option<Clip>,
+    pub status: String,
+    pub busy: bool,
+    pub preview: Option<Preview>,
+    back: Vec<String>,
+    listing: Option<(String, Pending<Vec<Entry>>)>,
+    jobs: Vec<Job>,
+    refresh_after_jobs: bool,
+    /// Trash path → where it came from (only for items trashed by this app).
+    pub trash_index: BTreeMap<String, String>,
+    generation: u64,
+}
+
+pub fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+pub fn base_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+pub fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map(|(p, _)| p).unwrap_or("")
+}
+
+pub fn extension(name: &str) -> String {
+    match name.rfind('.') {
+        Some(i) if i > 0 => name[i + 1..].to_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// `"1765000000000-levél.txt"` → `"levél.txt"`.
+pub fn trash_display_name(name: &str) -> &str {
+    match name.split_once('-') {
+        Some((ts, rest)) if !ts.is_empty() && ts.chars().all(|c| c.is_ascii_digit()) => rest,
+        _ => name,
+    }
+}
+
+/// A name not in `taken`: "a.txt", "a (2).txt", "a (3).txt", …
+pub fn unique_name(wanted: &str, taken: &BTreeSet<String>) -> String {
+    if !taken.contains(wanted) {
+        return wanted.to_string();
+    }
+    let (stem, ext) = match wanted.rfind('.') {
+        Some(i) if i > 0 => (&wanted[..i], &wanted[i..]),
+        _ => (wanted, ""),
+    };
+    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|c| !taken.contains(c)).expect("some name is free")
+}
+
+/// Checks a user-typed file or folder name.
+pub fn valid_name(name: &str) -> Result<&str, &'static str> {
+    let n = name.trim();
+    if n.is_empty() {
+        Err("A név nem lehet üres.")
+    } else if n.contains('/') || n.contains('\\') {
+        Err("A név nem tartalmazhat / vagy \\ jelet.")
+    } else if n == "." || n == ".." {
+        Err("Ez a név nem használható.")
+    } else if n == TRASH {
+        Err("Ez a név a lomtárnak van fenntartva.")
+    } else {
+        Ok(n)
+    }
+}
+
+impl Model {
+    pub fn new() -> Self {
+        let mut m = Model {
+            place: Place::Documents,
+            dir: String::new(),
+            entries: Vec::new(),
+            selected: BTreeSet::new(),
+            sort: (SortKey::Name, true),
+            clipboard: None,
+            status: String::new(),
+            busy: false,
+            preview: None,
+            back: Vec::new(),
+            listing: None,
+            jobs: Vec::new(),
+            refresh_after_jobs: false,
+            trash_index: BTreeMap::new(),
+            generation: 0,
+        };
+        m.load_trash_index();
+        m.refresh();
+        m
+    }
+
+    fn load_trash_index(&mut self) {
+        if let Some(t) = data::read_string(TRASH_INDEX) {
+            self.trash_index = t.lines().filter_map(|l| l.split_once('\t')).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        }
+    }
+
+    fn save_trash_index(&self) {
+        let t: String = self.trash_index.iter().map(|(a, b)| format!("{a}\t{b}\n")).collect();
+        let _ = data::write(TRASH_INDEX, t.as_bytes());
+    }
+
+    // --- navigation ---------------------------------------------------------
+
+    pub fn refresh(&mut self) {
+        self.listing = Some((self.dir.clone(), files::list(&self.dir)));
+    }
+
+    pub fn open_place(&mut self, place: Place) {
+        if self.place == place && (place == Place::Trash || self.dir.is_empty()) {
+            return;
+        }
+        self.back.push(self.dir.clone());
+        self.place = place;
+        self.dir = if place == Place::Trash { TRASH.into() } else { String::new() };
+        self.after_navigate();
+    }
+
+    pub fn navigate(&mut self, dir: &str) {
+        if dir == self.dir {
+            return;
+        }
+        self.back.push(self.dir.clone());
+        self.dir = dir.to_string();
+        self.place = if dir == TRASH || dir.starts_with(".lomtar/") { Place::Trash } else { Place::Documents };
+        self.after_navigate();
+    }
+
+    pub fn up(&mut self) {
+        if !self.dir.is_empty() && self.dir != TRASH {
+            let p = parent(&self.dir).to_string();
+            self.navigate(&p);
+        }
+    }
+
+    pub fn go_back(&mut self) {
+        if let Some(d) = self.back.pop() {
+            self.dir = d;
+            self.place = if self.dir == TRASH { Place::Trash } else { Place::Documents };
+            self.after_navigate();
+        }
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    fn after_navigate(&mut self) {
+        self.selected.clear();
+        self.entries.clear();
+        self.preview = None;
+        self.refresh();
+    }
+
+    /// Breadcrumb: (label, path) from the root to the current folder.
+    pub fn crumbs(&self) -> Vec<(String, String)> {
+        if self.place == Place::Trash {
+            return vec![("Lomtár".into(), TRASH.into())];
+        }
+        let mut v = vec![("Dokumentumok".to_string(), String::new())];
+        let mut acc = String::new();
+        for part in self.dir.split('/').filter(|p| !p.is_empty()) {
+            acc = join(&acc, part);
+            v.push((part.to_string(), acc.clone()));
+        }
+        v
+    }
+
+    // --- selection ----------------------------------------------------------
+
+    pub fn click(&mut self, name: &str, additive: bool) {
+        if additive {
+            if !self.selected.remove(name) {
+                self.selected.insert(name.to_string());
+            }
+        } else {
+            self.selected.clear();
+            self.selected.insert(name.to_string());
+        }
+        self.update_preview_target();
+    }
+
+    pub fn select_all(&mut self) {
+        self.selected = self.entries.iter().map(|e| e.name.clone()).collect();
+        self.update_preview_target();
+    }
+
+    pub fn selected_paths(&self) -> Vec<String> {
+        self.selected.iter().map(|n| join(&self.dir, n)).collect()
+    }
+
+    pub fn single_selected_file(&self) -> Option<&Entry> {
+        if self.selected.len() != 1 {
+            return None;
+        }
+        let name = self.selected.iter().next()?;
+        self.entries.iter().find(|e| &e.name == name && !e.is_dir)
+    }
+
+    fn names(&self) -> BTreeSet<String> {
+        self.entries.iter().map(|e| e.name.clone()).collect()
+    }
+
+    // --- actions ------------------------------------------------------------
+
+    fn job(&mut self, what: String, op: Pending<()>) {
+        self.jobs.push(Job::Unit { what, op, after: AfterUnit::Nothing });
+        self.refresh_after_jobs = true;
+    }
+
+    pub fn mkdir(&mut self, name: &str) -> Result<(), &'static str> {
+        let name = valid_name(name)?;
+        if self.names().contains(name) {
+            return Err("Már van ilyen nevű elem.");
+        }
+        let path = join(&self.dir, name);
+        self.job(format!("Mappa létrehozása: {name}"), files::mkdir(&path));
+        Ok(())
+    }
+
+    pub fn rename(&mut self, old: &str, new: &str) -> Result<(), &'static str> {
+        let new = valid_name(new)?;
+        if new == old {
+            return Ok(());
+        }
+        if self.names().contains(new) {
+            return Err("Már van ilyen nevű elem.");
+        }
+        let (from, to) = (join(&self.dir, old), join(&self.dir, new));
+        self.job(format!("Átnevezés: {old} → {new}"), files::rename(&from, &to));
+        self.selected = [new.to_string()].into();
+        Ok(())
+    }
+
+    pub fn copy_selection(&mut self, cut: bool) {
+        if self.place == Place::Trash || self.selected.is_empty() {
+            return;
+        }
+        let n = self.selected.len();
+        self.clipboard = Some(Clip { paths: self.selected_paths(), cut });
+        self.status = format!("{n} elem a vágólapon ({})", if cut { "kivágás" } else { "másolás" });
+    }
+
+    pub fn paste(&mut self) {
+        let Some(clip) = self.clipboard.clone() else { return };
+        if self.place == Place::Trash {
+            return;
+        }
+        let mut taken = self.names();
+        for src in &clip.paths {
+            let name = base_name(src).to_string();
+            if clip.cut && parent(src) == self.dir {
+                continue; // cut + paste into the same folder: nothing to do
+            }
+            if join(&self.dir, &name).starts_with(&format!("{src}/")) || self.dir == *src {
+                self.status = "Egy mappát nem lehet önmagába másolni.".into();
+                continue;
+            }
+            let target_name = unique_name(&name, &taken);
+            taken.insert(target_name.clone());
+            let dst = join(&self.dir, &target_name);
+            if clip.cut {
+                self.job(format!("Áthelyezés: {name}"), files::rename(src, &dst));
+            } else {
+                self.job(format!("Másolás: {name}"), files::copy(src, &dst));
+            }
+        }
+        if clip.cut {
+            self.clipboard = None;
+        }
+    }
+
+    pub fn trash_selection(&mut self) {
+        if self.place == Place::Trash {
+            return;
+        }
+        for path in self.selected_paths() {
+            self.jobs.push(Job::Trash { original: path.clone(), op: files::trash(&path) });
+        }
+        self.refresh_after_jobs = true;
+        self.selected.clear();
+        self.preview = None;
+    }
+
+    /// Moves selected trash items back where they came from (or to the root).
+    pub fn restore_selection(&mut self) {
+        if self.place != Place::Trash {
+            return;
+        }
+        for name in self.selected.clone() {
+            let trash_path = join(TRASH, &name);
+            let original = self
+                .trash_index
+                .get(&trash_path)
+                .cloned()
+                .unwrap_or_else(|| trash_display_name(&name).to_string());
+            self.jobs.push(Job::Unit {
+                what: format!("Visszaállítás: {}", base_name(&original)),
+                op: files::rename(&trash_path, &original),
+                after: AfterUnit::Restored(trash_path),
+            });
+        }
+        self.refresh_after_jobs = true;
+        self.selected.clear();
+    }
+
+    pub fn empty_trash(&mut self) {
+        self.jobs.push(Job::Unit { what: "Lomtár ürítése".into(), op: files::empty_trash(), after: AfterUnit::Nothing });
+        self.refresh_after_jobs = true;
+    }
+
+    /// Double click / Enter on an entry.
+    pub fn activate(&mut self, name: &str) {
+        let Some(e) = self.entries.iter().find(|e| e.name == name).cloned() else { return };
+        let path = join(&self.dir, &e.name);
+        if e.is_dir {
+            self.navigate(&path);
+            return;
+        }
+        if self.place == Place::Trash {
+            self.status = "A lomtárban lévő fájlt előbb állítsd vissza.".into();
+            return;
+        }
+        match files::open_with(&path) {
+            Ok(()) => self.status = format!("Megnyitás: {}", e.name),
+            Err(Error::NotFound) => {
+                self.status = format!("Nincs hozzá társított app: {} — előnézet", e.name);
+                self.selected = [e.name.clone()].into();
+                self.update_preview_target();
+            }
+            Err(err) => self.status = format!("{}: {}", e.name, err.message()),
+        }
+    }
+
+    // --- preview ------------------------------------------------------------
+
+    fn update_preview_target(&mut self) {
+        let Some(e) = self.single_selected_file().cloned() else {
+            self.preview = None;
+            return;
+        };
+        let path = join(&self.dir, &e.name);
+        if self.preview.as_ref().is_some_and(|p| p.path == path) {
+            return;
+        }
+        self.generation += 1;
+        let kind = preview_kind(&e.name);
+        let data = if kind == Kind::None {
+            PreviewData::Unsupported
+        } else if e.size > PREVIEW_MAX_BYTES {
+            PreviewData::TooLarge
+        } else {
+            self.jobs.push(Job::Preview { path: path.clone(), op: files::read(&path) });
+            PreviewData::Loading
+        };
+        self.preview = Some(Preview { path, data, generation: self.generation });
+    }
+
+    // --- per frame ----------------------------------------------------------
+
+    /// Polls everything in flight. Returns true if something changed.
+    pub fn update(&mut self) -> bool {
+        let mut changed = false;
+        if files::take_changed() && self.jobs.is_empty() {
+            self.refresh();
+        }
+        // Files dropped from the computer go into the folder shown.
+        for d in files::take_drops() {
+            if self.place == Place::Trash {
+                self.status = "A lomtárba nem lehet fájlt behúzni.".into();
+                continue;
+            }
+            self.status = format!("Bemásolás: {} elem…", d.count);
+            self.jobs.push(Job::Import { op: files::import_drop(&self.dir, d.id) });
+            self.refresh_after_jobs = true;
+            changed = true;
+        }
+        if let Some((dir, p)) = self.listing.as_mut() {
+            if let Some(r) = p.poll() {
+                let for_dir = dir.clone();
+                self.listing = None;
+                changed = true;
+                if for_dir == self.dir {
+                    match r {
+                        Ok(mut entries) => {
+                            if for_dir.is_empty() {
+                                entries.retain(|e| e.name != TRASH);
+                            }
+                            self.entries = entries;
+                            self.sort_entries();
+                            let names = self.names();
+                            self.selected.retain(|n| names.contains(n));
+                        }
+                        Err(Error::NotFound) if self.place == Place::Trash => self.entries.clear(),
+                        Err(e) => {
+                            self.entries.clear();
+                            self.status = format!("A mappa nem olvasható: {}", e.message());
+                        }
+                    }
+                }
+            }
+        }
+
+        // First collect what finished, then apply it (no borrow of self.jobs while mutating self).
+        let mut finished = Vec::new();
+        let mut i = 0;
+        while i < self.jobs.len() {
+            let result = match &mut self.jobs[i] {
+                Job::Unit { op, .. } => op.poll().map(Done::Unit),
+                Job::Trash { op, .. } => op.poll().map(Done::Trash),
+                Job::Preview { op, .. } => op.poll().map(Done::Preview),
+                Job::Import { op } => op.poll().map(Done::Import),
+            };
+            match result {
+                Some(d) => finished.push((self.jobs.remove(i), d)),
+                None => i += 1,
+            }
+        }
+        changed |= !finished.is_empty();
+        for (job, done) in finished {
+            match (job, done) {
+                (Job::Unit { what, after, .. }, Done::Unit(r)) => match r {
+                    Ok(()) => {
+                        self.status = format!("Kész: {what}");
+                        if let AfterUnit::Restored(p) = after {
+                            self.trash_index.remove(&p);
+                            self.save_trash_index();
+                        }
+                    }
+                    Err(Error::Cancelled) => self.status = format!("Megszakítva: {what}"),
+                    Err(e) => self.status = format!("{what}: {}", e.message()),
+                },
+                (Job::Trash { original, .. }, Done::Trash(r)) => match r {
+                    Ok(dest) => {
+                        self.status = format!("Lomtárba: {}", base_name(&original));
+                        self.trash_index.insert(dest, original);
+                        self.save_trash_index();
+                    }
+                    Err(e) => self.status = format!("{}: {}", base_name(&original), e.message()),
+                },
+                (Job::Preview { path, .. }, Done::Preview(r)) => {
+                    if let Some(p) = self.preview.as_mut().filter(|p| p.path == path) {
+                        p.data = match r {
+                            Ok(bytes) => decode_preview(&path, bytes),
+                            Err(e) => PreviewData::Failed(e.message().into()),
+                        };
+                        p.generation += 1;
+                    }
+                }
+                (Job::Import { .. }, Done::Import(r)) => match r {
+                    Ok(paths) => {
+                        self.status = match paths.as_slice() {
+                            [one] => format!("Bemásolva: {}", base_name(one)),
+                            many => format!("{} elem bemásolva", many.len()),
+                        };
+                        self.selected = paths.iter().map(|p| base_name(p).to_string()).collect();
+                    }
+                    Err(e) => self.status = format!("Bemásolás: {}", e.message()),
+                },
+                _ => unreachable!("job and result kinds match"),
+            }
+        }
+        let has_file_jobs = self.jobs.iter().any(|j| !matches!(j, Job::Preview { .. }));
+        if !has_file_jobs && self.refresh_after_jobs {
+            self.refresh_after_jobs = false;
+            self.refresh();
+        }
+        self.busy = has_file_jobs || self.listing.is_some();
+        changed
+    }
+
+    // --- sorting ------------------------------------------------------------
+
+    pub fn set_sort(&mut self, key: SortKey) {
+        self.sort = if self.sort.0 == key { (key, !self.sort.1) } else { (key, true) };
+        self.sort_entries();
+    }
+
+    fn sort_entries(&mut self) {
+        let (key, asc) = self.sort;
+        self.entries.sort_by(|a, b| {
+            let dirs_first = b.is_dir.cmp(&a.is_dir);
+            let by = match key {
+                SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                SortKey::Size => a.size.cmp(&b.size),
+                SortKey::Modified => a.modified_ms.total_cmp(&b.modified_ms),
+            };
+            dirs_first.then(if asc { by } else { by.reverse() })
+        });
+    }
+}
+
+impl Default for Model {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Image,
+    None,
+}
+
+fn preview_kind(name: &str) -> Kind {
+    match extension(name).as_str() {
+        "txt" | "md" | "csv" | "tsv" | "json" | "xml" | "html" | "css" | "js" | "rs" | "toml" | "ini" | "log" | "conf" | "py"
+        | "sh" | "svg" => Kind::Text,
+        "png" | "jpg" | "jpeg" => Kind::Image,
+        _ => Kind::None,
+    }
+}
+
+fn decode_preview(path: &str, bytes: Vec<u8>) -> PreviewData {
+    match preview_kind(base_name(path)) {
+        Kind::Text => {
+            let mut s = String::from_utf8_lossy(&bytes).into_owned();
+            if s.chars().count() > 20_000 {
+                s = s.chars().take(20_000).collect::<String>() + "\n…";
+            }
+            PreviewData::Text(s)
+        }
+        Kind::Image => match crate::image::decode(&bytes) {
+            Ok((width, height, rgba)) => PreviewData::Image { width, height, rgba },
+            Err(e) => PreviewData::Failed(e),
+        },
+        Kind::None => PreviewData::Unsupported,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fluxos_egui::sys;
+
+    fn settle(m: &mut Model) {
+        for _ in 0..10 {
+            m.update();
+        }
+    }
+
+    fn names(m: &Model) -> Vec<&str> {
+        m.entries.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    fn seed() -> Model {
+        sys::test_put_shared("docs/levél.txt", "Kedves Anna!".as_bytes());
+        sys::test_put_shared("docs/b.md", b"# B");
+        sys::test_put_shared("kép.png", &[1, 2, 3]);
+        let mut m = Model::new();
+        settle(&mut m);
+        m
+    }
+
+    #[test]
+    fn helpers() {
+        let taken: BTreeSet<String> = ["a.txt".into(), "a (2).txt".into(), "mappa".into()].into();
+        assert_eq!(unique_name("a.txt", &taken), "a (3).txt");
+        assert_eq!(unique_name("mappa", &taken), "mappa (2)");
+        assert_eq!(unique_name("új.txt", &taken), "új.txt");
+        assert_eq!(trash_display_name("1765000000000-levél.txt"), "levél.txt");
+        assert_eq!(trash_display_name("nincs-szám.txt"), "nincs-szám.txt");
+        assert!(valid_name(" ok ").is_ok() && valid_name("a/b").is_err() && valid_name(".lomtar").is_err());
+        assert_eq!((parent("a/b/c"), base_name("a/b/c")), ("a/b", "c"));
+    }
+
+    #[test]
+    fn dropped_files_and_folders_land_in_the_shown_folder() {
+        let mut m = seed();
+        m.navigate("docs");
+        settle(&mut m);
+        sys::test_drop(&[
+            ("levél.txt", Some("másik levél".as_bytes())),
+            ("Fotók", None),
+            ("Fotók/nyár.jpg", Some(&[9, 9])),
+            ("Fotók/régi", None),
+        ]);
+        settle(&mut m);
+        assert_eq!(names(&m), vec!["Fotók", "b.md", "levél (2).txt", "levél.txt"], "taken name gets (2)");
+        assert_eq!(sys::test_get_shared("docs/levél (2).txt").as_deref(), Some("másik levél".as_bytes()));
+        assert_eq!(sys::test_get_shared("docs/levél.txt").as_deref(), Some("Kedves Anna!".as_bytes()), "original kept");
+        assert_eq!(sys::test_get_shared("docs/Fotók/nyár.jpg").as_deref(), Some(&[9u8, 9][..]), "folder structure kept");
+        assert_eq!(m.status, "2 elem bemásolva");
+        assert!(m.selected.contains("Fotók") && m.selected.contains("levél (2).txt"), "the new items are selected");
+
+        m.open_place(Place::Trash);
+        settle(&mut m);
+        sys::test_drop(&[("x.txt", Some(b"x"))]);
+        settle(&mut m);
+        assert!(m.status.contains("lomtárba nem"), "{}", m.status);
+    }
+
+    #[test]
+    fn listing_sorts_folders_first() {
+        let m = seed();
+        assert_eq!(names(&m), vec!["docs", "kép.png"]);
+        assert_eq!(m.crumbs(), vec![("Dokumentumok".to_string(), String::new())]);
+    }
+
+    #[test]
+    fn navigate_back_and_up() {
+        let mut m = seed();
+        m.activate("docs");
+        settle(&mut m);
+        assert_eq!(m.dir, "docs");
+        assert_eq!(names(&m), vec!["b.md", "levél.txt"]);
+        assert_eq!(m.crumbs().last().unwrap().0, "docs");
+        m.up();
+        settle(&mut m);
+        assert_eq!(m.dir, "");
+        m.go_back();
+        settle(&mut m);
+        assert_eq!(m.dir, "docs");
+    }
+
+    #[test]
+    fn copy_paste_makes_unique_names_and_cut_moves() {
+        let mut m = seed();
+        m.navigate("docs");
+        settle(&mut m);
+        m.click("levél.txt", false);
+        m.copy_selection(false);
+        m.paste();
+        settle(&mut m);
+        assert_eq!(names(&m), vec!["b.md", "levél (2).txt", "levél.txt"]);
+        m.click("b.md", false);
+        m.copy_selection(true);
+        m.navigate("");
+        settle(&mut m);
+        m.paste();
+        settle(&mut m);
+        assert!(names(&m).contains(&"b.md"));
+        assert!(sys::test_get_shared("docs/b.md").is_none(), "cut removes the source");
+        assert!(m.clipboard.is_none(), "a cut is pasted once");
+    }
+
+    #[test]
+    fn rename_and_mkdir_validate() {
+        let mut m = seed();
+        assert!(m.mkdir("docs").is_err());
+        assert!(m.mkdir("a/b").is_err());
+        m.mkdir("Új mappa").unwrap();
+        settle(&mut m);
+        assert!(names(&m).contains(&"Új mappa"));
+        m.rename("kép.png", "fotó.png").unwrap();
+        settle(&mut m);
+        assert!(names(&m).contains(&"fotó.png") && !names(&m).contains(&"kép.png"));
+        assert!(m.rename("fotó.png", "docs").is_err());
+    }
+
+    #[test]
+    fn trash_and_restore_to_original_place() {
+        let mut m = seed();
+        m.navigate("docs");
+        settle(&mut m);
+        m.click("levél.txt", false);
+        m.trash_selection();
+        settle(&mut m);
+        assert_eq!(names(&m), vec!["b.md"]);
+        assert_eq!(m.trash_index.values().next().map(String::as_str), Some("docs/levél.txt"));
+        m.open_place(Place::Trash);
+        settle(&mut m);
+        assert_eq!(names(&m).len(), 1);
+        let trashed = names(&m)[0].to_string();
+        assert_eq!(trash_display_name(&trashed), "levél.txt");
+        m.click(&trashed, false);
+        m.restore_selection();
+        settle(&mut m);
+        assert!(m.entries.is_empty());
+        assert_eq!(sys::test_get_shared("docs/levél.txt").as_deref(), Some("Kedves Anna!".as_bytes()));
+        assert!(m.trash_index.is_empty(), "index entry dropped after restore");
+    }
+
+    #[test]
+    fn preview_text_and_unsupported() {
+        let mut m = seed();
+        m.navigate("docs");
+        settle(&mut m);
+        m.click("levél.txt", false);
+        settle(&mut m);
+        assert!(matches!(&m.preview.as_ref().unwrap().data, PreviewData::Text(t) if t == "Kedves Anna!"));
+        sys::test_put_shared("docs/x.bin", b"?");
+        m.refresh();
+        settle(&mut m);
+        m.click("x.bin", false);
+        assert!(matches!(m.preview.as_ref().unwrap().data, PreviewData::Unsupported));
+        m.click("b.md", true); // two selected: no preview
+        assert!(m.preview.is_none());
+    }
+
+    #[test]
+    fn sorting_toggles() {
+        let mut m = seed();
+        m.navigate("docs");
+        settle(&mut m);
+        m.set_sort(SortKey::Name);
+        assert_eq!(names(&m), vec!["levél.txt", "b.md"]);
+        m.set_sort(SortKey::Size);
+        assert_eq!(names(&m), vec!["b.md", "levél.txt"]);
+    }
+}

@@ -1,0 +1,41 @@
+//! PNG/JPEG decoding for previews (to RGBA8).
+
+pub fn decode(data: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
+    if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let mut dec = png::Decoder::new(data);
+        dec.set_transformations(png::Transformations::normalize_to_color8());
+        let mut reader = dec.read_info().map_err(|e| e.to_string())?;
+        let mut buf = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+        let (w, h) = (info.width as usize, info.height as usize);
+        let src = &buf[..info.buffer_size()];
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => src.to_vec(),
+            png::ColorType::Rgb => src.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            png::ColorType::Grayscale => src.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+            png::ColorType::GrayscaleAlpha => src.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+            png::ColorType::Indexed => return Err("palettás PNG".into()),
+        };
+        Ok((w, h, rgba))
+    } else if data.starts_with(&[0xFF, 0xD8]) {
+        let mut dec = jpeg_decoder::Decoder::new(data);
+        let px = dec.decode().map_err(|e| e.to_string())?;
+        let info = dec.info().ok_or("hiányzó JPEG fejléc")?;
+        let rgba = match info.pixel_format {
+            jpeg_decoder::PixelFormat::RGB24 => px.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            jpeg_decoder::PixelFormat::L8 => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+            jpeg_decoder::PixelFormat::L16 => px.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], 255]).collect(),
+            jpeg_decoder::PixelFormat::CMYK32 => px
+                .chunks_exact(4)
+                .flat_map(|p| {
+                    let k = p[3] as u32;
+                    let f = |c: u8| (c as u32 * k / 255) as u8;
+                    [f(p[0]), f(p[1]), f(p[2]), 255]
+                })
+                .collect(),
+        };
+        Ok((info.width as usize, info.height as usize, rgba))
+    } else {
+        Err("ismeretlen képformátum".into())
+    }
+}

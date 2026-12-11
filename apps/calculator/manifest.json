@@ -1,0 +1,9 @@
+{
+  "id": "calculator",
+  "name": "Számológép",
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 380, "height": 640 }
+}

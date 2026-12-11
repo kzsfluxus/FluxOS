@@ -1,0 +1,14 @@
+[package]
+name = "fluxos-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Shared image layer: RGBA8 images, PNG/JPEG codecs, EXIF orientation.
+[dependencies]
+png = "0.17"
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = { version = "0.6", default-features = false }
+
+[lints]
+workspace = true

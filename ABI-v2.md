@@ -1,0 +1,173 @@
+# FluxOS ABI v2 — specifikáció
+
+A v2 a v1-re épül. Minden, ami itt nincs másképp leírva, a v1 szerint működik
+(ARCHITECTURE.md, 3. fejezet, mesh móddal együtt). Újdonságok:
+
+1. `fx` előtag és `"fx"` importmodul (a `tz` helyett),
+2. közös dokumentumtér (`files/`) engedélyekkel,
+3. aszinkron fájl-API a közös térre,
+4. rendszer-fájlválasztó és „Megnyitás ezzel”,
+5. közös, csak olvasható rendszerfájlok (pl. fontok).
+
+## 1. Elnevezés és kompatibilitás
+
+- Egy v2-es app az exportjait `fx_`, az importjait a `"fx"` modulból veszi.
+  Az `fx_abi_version()` értéke `2`.
+- A host a modul exportjaiból dönti el a verziót: ha van `fx_abi_version`,
+  az app v2-es; ha `tz_abi_version`, akkor v1-es. A v1-es appok változatlanul
+  futnak: a host ugyanazokat a függvényeket a `"tz"` modulban is felkínálja.
+- Átnevezések (a jelentés nem változik): minden `tz_*` export → `fx_*`;
+  import `tz_offset_min` → `utc_offset_min`. A többi import neve marad.
+- A manifestben `"abi": 2`.
+
+## 2. Mappák a meghajtón
+
+```
+FluxOS/
+├── index.html, gl.js, host.js, host.css
+├── system/            rendszerfájlok (csak olvasható az appoknak)
+│   ├── fonts/         közös betűkészletek (.ttf, .otf)
+│   └── grants.json    a felhasználó által megadott engedélyek (a host írja)
+├── apps/<id>/         appok
+├── data/<id>/         az appok saját adatai (v1 szerint, szinkron)
+└── files/             a felhasználó dokumentumai (közös tér)
+    └── .lomtar/       lomtár
+```
+
+## 3. Manifest
+
+```json
+{
+  "id": "writer",
+  "name": "Szöveg",
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 900, "height": 620 },
+  "permissions": ["files:read", "files:write"],
+  "handles": [{ "ext": ["odt", "docx", "txt"], "name": "Szöveges dokumentum" }]
+}
+```
+
+- `icon`: emoji vagy egy fájl az app mappájában (`.svg`/`.png`).
+- `permissions` (mind opcionális, egymásra épülnek):
+  - `files:read`: olvasás, listázás, adatlekérés a teljes `files/` alatt;
+  - `files:write`: emellett írás, mappa létrehozása, áthelyezés, másolás;
+  - `files:manage`: emellett lomtárba helyezés, a lomtár ürítése, és a `.lomtar/` látható.
+- `handles`: milyen kiterjesztésű fájlokat tud megnyitni az app.
+  Ha több app is ugyanazt kezeli, a felhasználó választ, és a host megjegyzi.
+
+## 4. Engedélyek (D8)
+
+- Ha egy app olyan engedélyt kér, amelyet még nem kapott meg, indításkor a host
+  megkérdezi: **Engedélyezem**, **Csak most**, vagy **Nem**. Az „Engedélyezem”
+  a `system/grants.json`-ba kerül, így a pendrive-val együtt utazik.
+- Engedély nélkül is futhat az app; a tiltott kérések `-3` (DENIED) választ kapnak.
+- A „Mindig ezzel nyissa meg” választás (fájltársítás) ugyanebbe a fájlba kerül:
+  `{"apps": {"<id>": ["files:write"]}, "associations": {"txt": "<id>"}}`.
+- **Fájlonkénti hozzáférés:** amit a felhasználó maga választ ki a
+  fájlválasztóban vagy a „Megnyitás ezzel” paranccsal, azt az app az adott
+  munkamenetben olvashatja és írhatja, általános engedély nélkül is.
+- A `grants.json` beleegyezési napló, nem biztonsági határ a meghajtó
+  tulajdonosával szemben: aki a pendrive-ot kézben tartja, át is írhatja.
+
+## 5. Aszinkron fájl-API (közös tér)
+
+Útvonalak: `files/`-hoz képest relatívak, `/`-rel elválasztva, a v1 szabályai
+szerint (nincs `..`, nincs abszolút útvonal). A gyökér listázásához üres útvonal kell.
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `files_request` | `(op, a_ptr, a_len, b_ptr, b_len) -> u32` | kérés indítása; a kérés azonosítóját adja vissza (soha nem 0) |
+| `files_take` | `(req, dst, cap) -> i32` | a kész kérés eredményét másolja ki és felszabadítja; a teljes hosszt adja vissza (ha > cap, nagyobb pufferrel újra hívható) |
+
+| op | Név | `a` | `b` | Eredmény | Engedély |
+|---|---|---|---|---|---|
+| 1 | READ | útvonal | – | a fájl bájtjai | read vagy fájlonkénti |
+| 2 | WRITE | útvonal | tartalom | – | write vagy fájlonkénti |
+| 3 | LIST | mappa | – | lista (lásd lent) | read |
+| 4 | STAT | útvonal | – | egy listasor | read vagy fájlonkénti |
+| 5 | MKDIR | útvonal | – | – | write |
+| 6 | MOVE | honnan | hová | – | write |
+| 7 | COPY | honnan | hová | – | write |
+| 8 | TRASH | útvonal | – | az új útvonal a lomtárban | manage |
+| 9 | EMPTY_TRASH | – | – | – | manage; a host előbb megerősítést kér a felhasználótól (elutasítva: `-6`) |
+| 10 | IMPORT | célmappa (`""` = gyökér) | a DROP esemény azonosítója (decimális szöveg) | a bemásolt legfelső elemek útvonalai, soronként | write; a bedobott fájlokat és mappákat szerkezetükkel együtt írja a célmappába, foglalt névnél „ (2)”, „ (3)”… utótaggal; egy behúzás egyszer importálható (utána `-1`) |
+
+**Befejezés:** a host egy eseményt küld: `fx_event(9 FILES_DONE, req, status, len)`.
+
+Státuszkódok: `0` OK, `-1` NOT_FOUND, `-2` INVALID_PATH, `-3` DENIED,
+`-4` EXISTS, `-5` IO, `-6` CANCELLED, `-7` READ_ONLY.
+
+**Listaformátum:** soronként egy bejegyzés, UTF-8:
+`<d|f>\t<méret bájtban>\t<módosítás, Unix ms>\t<név>\n`
+
+**Változásértesítés:** ha a `files/` tartalma bármelyik app vagy a host miatt
+változik, a `files:read` engedéllyel rendelkező appok
+`fx_event(10 FILES_CHANGED, 0, 0, 0)` eseményt kapnak.
+
+## 6. Fájlválasztó és „Megnyitás ezzel”
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `dialog_open` | `(filter_ptr, filter_len, multi) -> u32` | megnyitás-ablak; a szűrő pl. `"odt,docx"` (üres = minden); az eredmény `\n`-nel elválasztott útvonalak |
+| `dialog_save` | `(name_ptr, name_len, filter_ptr, filter_len) -> u32` | mentés-ablak javasolt névvel; az eredmény a választott útvonal |
+| `open_with` | `(path_ptr, path_len) -> i32` | a fájlt a hozzá társított appban nyitja meg (csak olyan fájlra, amihez a hívónak hozzáférése van) |
+| `notify` | `(title_ptr, title_len, body_ptr, body_len)` | értesítés a FluxOS-asztal jobb alsó sarkában (12 s után eltűnik; kattintásra az app ablaka előre jön). Opcionális: a host akkor is megadja, ha az app nem importálja |
+
+A két ablak ugyanúgy, `FILES_DONE` eseménnyel válaszol, mint a fájlkérések
+(mégsem esetén `-6`). Az ablakot a host rajzolja (HTML-overlay), az app nem
+látja a fájlrendszert, csak a felhasználó által választott útvonalat.
+
+| Export | Szignatúra | Leírás |
+|---|---|---|
+| `fx_open` | `(ptr, len)` | opcionális; a host egy fájl megnyitását kéri (a `tz_alloc`-hoz hasonlóan az `fx_alloc` pufferében) |
+
+## 7. Rendszerfájlok (szinkron, csak olvasható)
+
+A host a csatoláskor beolvassa a `system/` tartalmát (a `grants.json` kivételével).
+
+| Import | Szignatúra |
+|---|---|
+| `system_size` | `(path_ptr, path_len) -> i32` |
+| `system_read` | `(path_ptr, path_len, dst, cap) -> i32` |
+| `system_list` | `(dst, cap) -> i32` (mint a v1 `fs_list`) |
+
+Az egui-SDK innen tölti be a fontokat (`fonts/`), így nem kell minden appba
+beágyazni őket. A `fonts/fonts.conf` mondja meg, melyik font milyen szerepet kap:
+
+```
+# Soronként: család = fájl, fájl, …  (az első az elsődleges, a többi tartalék)
+proportional = Ubuntu-Light.ttf, egui-icons.ttf
+monospace = Hack-Regular.ttf, Ubuntu-Light.ttf, egui-icons.ttf
+```
+
+`fonts.conf` nélkül minden font mindkét családba kerül, név szerinti sorrendben.
+Ha a `fonts/` mappa hiányzik vagy üres, az egui-app érthető hibaüzenettel leáll
+(a host összeomlás-ablaka kiírja). Az `embedded-fonts` feature-rel fordított app
+ilyenkor az egui beépített fontjait használja (+0,67 MB).
+
+## 8. Események összefoglalója (v1 + v2)
+
+| kind | Név | a | b | c |
+|---|---|---|---|---|
+| 1–8 | (v1) | | | |
+| 9 | FILES_DONE | kérés azonosító | státusz | eredmény hossza |
+| 10 | FILES_CHANGED | – | – | – |
+| 11 | DROP | behúzás azonosító | elemek száma (fájlok és mappák, minden szinten) | – |
+
+## Kis méretű ablakok
+
+A host a kis méretre tett ablakoknak is küld képkocka-kérést, másodpercenként
+egyszer (a látható ablakoknak minden képernyőfrissítéskor). Így az app
+időzítői (pl. a Naptár emlékeztetői) kis méretben is futnak, és a `notify`-jal
+jelezni tudnak. Kis méretű ablakra a lefagyásfigyelő nem figyel.
+
+## Behúzás a gépről
+
+Ha a felhasználó fájlokat vagy mappákat húz egy v2-es app ablakára, a host
+beolvassa és félreteszi őket (két percig), majd `fx_event(11 DROP, id, darab, 0)`
+eseményt küld. Az app dönti el, hova kerüljenek: `files_request(10 IMPORT,
+célmappa, id)`. A v1-es appoknál marad a régi viselkedés: a fájlok az app saját
+`data/` mappájába kerülnek, és `FS_CHANGED` eseményt kapnak.

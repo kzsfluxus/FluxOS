@@ -1,0 +1,11 @@
+{
+  "id": "writer",
+  "name": "Dokumentum",
+  "icon": "icon.svg",
+  "version": "0.2.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 1060, "height": 720 },
+  "permissions": ["files:write"],
+  "handles": [{ "ext": ["docx"], "name": "Word-dokumentum" }, { "ext": ["odt"], "name": "OpenDocument-szöveg" }]
+}

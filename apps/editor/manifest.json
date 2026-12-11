@@ -1,0 +1,11 @@
+{
+  "id": "editor",
+  "name": "Jegyzet",
+  "icon": "icon.svg",
+  "version": "0.2.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 900, "height": 560 },
+  "permissions": ["files:write"],
+  "handles": [{ "ext": ["txt", "md"], "name": "Szöveges jegyzet" }]
+}

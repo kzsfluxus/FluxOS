@@ -1,0 +1,515 @@
+"""End-to-end test of the browser host with Playwright + real Chrome.
+
+Serves build/testsite over localhost, fills an OPFS directory with a fake
+FluxOS layout (apps/<id>/..., data/<id>/...), mounts it through the same
+code path as showDirectoryPicker, then drives the app.
+
+Usage: python3 tests/host_test.py [app-id ...]
+  With no args, runs the ABI probe checks. With app ids, it just launches
+  each app found in build/testsite/assets/apps and takes a screenshot.
+"""
+import http.server
+import json
+import os
+import pathlib
+import socketserver
+import sys
+import threading
+
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SITE = ROOT / "build" / "testsite"
+PORT = 8765
+
+
+def serve():
+    handler = lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=str(SITE), **k)
+    socketserver.TCPServer.allow_reuse_address = True
+    httpd = socketserver.TCPServer(("127.0.0.1", PORT), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+# Copies a list of {path, url | text} entries into a fresh OPFS dir and mounts it.
+MOUNT_JS = """
+async (entries) => {
+  const opfs = await navigator.storage.getDirectory();
+  for await (const [name] of opfs.entries()) await opfs.removeEntry(name, { recursive: true });
+  const root = await opfs.getDirectoryHandle('FluxOS', { create: true });
+  for (const e of entries) {
+    const parts = e.path.split('/');
+    const name = parts.pop();
+    let d = root;
+    for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+    const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+    if (e.url) await w.write(await (await fetch(e.url)).arrayBuffer());
+    else await w.write(e.text);
+    await w.close();
+  }
+  await window.FluxOS.mountHandle(root, false);
+  return window.FluxOS.state.apps.map(a => a.manifest.id + (a.error ? ':' + a.error : ''));
+}
+"""
+
+READ_OPFS_JS = """
+async (path) => {
+  let d = await (await navigator.storage.getDirectory()).getDirectoryHandle('FluxOS');
+  const parts = path.split('/'); const name = parts.pop();
+  try {
+    for (const p of parts) d = await d.getDirectoryHandle(p);
+    return await (await (await d.getFileHandle(name)).getFile()).text();
+  } catch { return null; }
+}
+"""
+
+PIXEL_JS = """
+([x, y]) => {
+  const c = document.querySelector('.win canvas');
+  const d = c.getContext('2d').getImageData(x, y, 1, 1).data;
+  return Array.from(d);
+}
+"""
+
+
+def check(cond, msg):
+    print(("  OK   " if cond else "  FAIL ") + msg)
+    if not cond:
+        check.failed = True
+
+
+check.failed = False
+
+
+def run_probe(page, logs, runtime="worker"):
+    manifest = {"id": "probe", "name": "Probe", "icon": "🧪", "abi": 1, "entry": "app.wasm",
+                "window": {"width": 300, "height": 200}}
+    broken = {"id": "broken", "name": "Broken", "abi": 99}
+    apps = page.evaluate(MOUNT_JS, [
+        {"path": "apps/probe/manifest.json", "text": json.dumps(manifest)},
+        {"path": "apps/probe/app.wasm", "url": "/assets/probe.wasm"},
+        {"path": "apps/broken/manifest.json", "text": json.dumps(broken)},
+        {"path": "data/probe/seed.txt", "text": "magocska"},
+    ])
+    check(apps[0].startswith("broken:") and apps[1] == "probe", f"app discovery: {apps}")
+
+    page.dblclick("button.icon[title='Probe']")
+    page.wait_for_selector(".win canvas")
+    page.wait_for_timeout(300)
+    check("probe: seed found" in " ".join(logs), "seed.txt read through VFS at init")
+    check("stubbed import __wbindgen_placeholder__.__wbindgen_describe" in " ".join(logs),
+          "foreign import stubbed, app still loads")
+    check(page.inner_text(".win .t") == "ABI probe", "set_title")
+    kind = page.evaluate("() => window.FluxOS.state.windows[0].proc.kind")
+    check(kind == runtime, f"app runs in: {kind}")
+    px = page.evaluate(PIXEL_JS, [5, 5]); check(px == [0x10, 0x20, 0x40, 255], f"framebuffer blit (RGBA order) {px}")
+
+    box = page.locator(".win canvas").bounding_box()
+    page.mouse.click(box["x"] + 50, box["y"] + 60)
+    page.wait_for_timeout(100)
+    check(page.evaluate(PIXEL_JS, [50, 60]) == [0, 255, 0, 255], "mouse event coordinates")
+
+    page.keyboard.press("r")
+    page.wait_for_timeout(100)
+    check(page.evaluate(PIXEL_JS, [5, 5]) == [255, 0, 0, 255], "key event with codepoint")
+
+    page.keyboard.press("Control+s")
+    page.wait_for_timeout(800)
+    check(page.evaluate(READ_OPFS_JS, "data/probe/out/saved.txt") == "mentve-ok",
+          "fs_write flushed to disk (nested dir)")
+    check(page.inner_text("#sync") == "Mentve", "sync indicator")
+    now = page.evaluate("() => performance.timeOrigin + performance.now() - Date.now()")
+    check(abs(now) < 50, f"now_ms clock is Unix time ({now:.1f} ms off)")
+
+    page.evaluate("""() => {
+      const dt = new DataTransfer(); dt.setData('text/plain', 'árvíztűrő tükörfúrógép');
+      document.querySelector('.win canvas').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+    }""")
+    page.wait_for_timeout(800)
+    check(page.evaluate(READ_OPFS_JS, "data/probe/pasted.txt") == "árvíztűrő tükörfúrógép",
+          "paste → tz_alloc/tz_text UTF-8 round-trip")
+
+    # Resize the window and make sure the app keeps drawing at the new size.
+    page.evaluate("() => { const w = document.querySelector('.win'); w.style.width = '500px'; w.style.height = '330px'; }")
+    page.wait_for_timeout(300)
+    check(page.evaluate(PIXEL_JS, [480, 280]) == [255, 0, 0, 255], "resize → tz_resize + redraw")
+
+    page.click(".win .close")
+    page.wait_for_timeout(200)
+    check(page.locator(".win").count() == 0, "close window")
+
+
+GL_PIXEL_JS = """
+([x, y]) => {
+  const c = document.querySelector('.win canvas');
+  const t = document.createElement('canvas');
+  t.width = c.width; t.height = c.height;
+  const g = t.getContext('2d');
+  g.drawImage(c, 0, 0);
+  return Array.from(g.getImageData(x, y, 1, 1).data);
+}
+"""
+
+
+def mount_mesh(page):
+    manifest = {"id": "mesh", "name": "Mesh", "icon": "🔺", "abi": 1, "entry": "app.wasm",
+                "window": {"width": 200, "height": 150}}
+    page.evaluate(MOUNT_JS, [
+        {"path": "apps/mesh/manifest.json", "text": json.dumps(manifest)},
+        {"path": "apps/mesh/app.wasm", "url": "/assets/mesh.wasm"},
+    ])
+    page.dblclick("button.icon[title='Mesh']")
+    page.wait_for_selector(".win canvas")
+    page.wait_for_timeout(400)
+
+
+def run_mesh(page, logs):
+    """Mesh mode at devicePixelRatio 2."""
+    mount_mesh(page)
+    win = page.evaluate("() => { const w = window.FluxOS.state.windows[0]; return [w.mode, w.dpr, w.w, w.h, w.canvas.width, w.canvas.height]; }")
+    check("probe: mesh" in " ".join(logs) and win[0] == 2, f"mesh mode chosen {win}")
+    check(win[4] == win[2] * 2 and win[5] == win[3] * 2, "canvas at device resolution (2×)")
+    px = lambda x, y: page.evaluate(GL_PIXEL_JS, [x * 2 + 1, y * 2 + 1])  # css → device px
+    check(px(5, 5) == [0x20, 0x30, 0x40, 255], f"clear color {px(5, 5)}")
+    check(px(20, 20) == [255, 0, 0, 255], f"solid quad {px(20, 20)}")
+    check(px(80, 20) == [255, 0, 0, 255] and px(115, 20) == [0, 255, 0, 255]
+          and px(80, 60) == [0, 0, 255, 255] and px(115, 60) == [255, 255, 255, 255],
+          "textured quad, nearest filtering")
+    # Half-transparent white over clear color, only inside the clip rect.
+    got, outside = px(20, 100), px(60, 100)
+    want = [0x20 // 2 + 128, 0x30 // 2 + 128, 0x40 // 2 + 128]
+    check(all(abs(a - b) <= 1 for a, b in zip(got[:3], want)), f"premultiplied blend {got} ≈ {want}")
+    check(outside == [0x20, 0x30, 0x40, 255], f"clip rect {outside}")
+    host_ms = page.evaluate("() => window.FluxOS.state.windows[0].hostMs")
+    check(host_ms > 0, f"host_frame_ms measured ({host_ms:.2f} ms)")
+
+    page.click(".win canvas")
+    page.keyboard.press("p")
+    page.wait_for_timeout(200)
+    check(px(115, 60) == [0, 0, 0, 255] and px(80, 60) == [0, 0, 255, 255], "texture patch")
+
+    page.evaluate("() => { const w = document.querySelector('.win'); w.style.width = '320px'; w.style.height = '240px'; }")
+    page.wait_for_timeout(300)
+    win = page.evaluate("() => { const w = window.FluxOS.state.windows[0]; return [w.w, w.canvas.width]; }")
+    check(win[1] == win[0] * 2 and px(115, 60) == [0, 0, 0, 255], f"resize keeps textures {win}")
+
+    # Context loss: the host restores textures from its CPU copies.
+    page.evaluate("() => { window.__lose = document.querySelector('.win canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); window.__lose.loseContext(); }")
+    page.wait_for_timeout(200)
+    page.evaluate("() => window.__lose.restoreContext()")
+    page.wait_for_timeout(400)
+    check(px(115, 60) == [0, 0, 0, 255] and px(20, 20) == [255, 0, 0, 255], "context loss → textures restored")
+
+
+def run_mesh_fallback(page, logs):
+    """?render=fb: the same app falls back to its framebuffer."""
+    mount_mesh(page)
+    mode = page.evaluate("() => window.FluxOS.state.windows[0].mode")
+    check(mode == 1 and "probe: fb" in " ".join(logs), "forced framebuffer fallback")
+    check(page.evaluate(PIXEL_JS, [10, 10]) == [90, 90, 90, 255], "fallback framebuffer drawn at 1×")
+
+
+def shot(page, name):
+    """Screenshots for visual review when SHOTS=1."""
+    if os.environ.get("SHOTS"):
+        page.screenshot(path=str(ROOT / "build" / f"shot-{name}.png"))
+
+
+def v2_manifest(app_id, perms, exts):
+    return json.dumps({"id": app_id, "name": app_id.upper(), "icon": "icon.svg", "abi": 2, "entry": "app.wasm",
+                       "window": {"width": 220, "height": 120}, "permissions": perms,
+                       "handles": [{"ext": exts, "name": "teszt"}] if exts else []})
+
+
+ICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4' fill='#5fa8d3'/></svg>"
+
+
+def run_v2(page, logs):
+    """ABI v2: fx names, system files, permissions, files API, dialogs, open-with."""
+    entries = [{"path": "system/fonts/test.ttf", "text": "FONTDATA"},
+               {"path": "files/docs/a.txt", "text": "alma"},
+               {"path": "files/b.md", "text": "# cím"}]
+    for app_id, perms, exts in [("v2", ["files:write"], ["txt"]), ("v2b", [], ["md"]),
+                                ("v2c", [], ["txt"]), ("v2m", ["files:manage"], [])]:
+        entries += [{"path": f"apps/{app_id}/manifest.json", "text": v2_manifest(app_id, perms, exts)},
+                    {"path": f"apps/{app_id}/app.wasm", "url": "/assets/v2.wasm"},
+                    {"path": f"apps/{app_id}/icon.svg", "text": ICON_SVG}]
+    apps = page.evaluate(MOUNT_JS, entries)
+    check(apps == ["v2", "v2b", "v2c", "v2m"], f"v2 apps discovered {apps}")
+    check(page.locator("button.icon img.glyph").count() == 4, "manifest icon files shown")
+
+    def log_of(app_id, prefix, after, timeout=3000):
+        tag = f"[{app_id}] {prefix}"
+        for _ in range(timeout // 50):
+            for line in logs[after:]:
+                if line.startswith(tag):
+                    return line[len(f"[{app_id}] "):]
+            page.wait_for_timeout(50)
+        return None
+
+    def cmd(app_id, text, expect="DONE"):
+        n = len(logs)
+        page.evaluate("""([id, text]) => {
+          const w = window.FluxOS.state.windows.find((w) => w.app.manifest.id === id);
+          w.canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+          const dt = new DataTransfer(); dt.setData('text/plain', text);
+          w.canvas.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }));
+        }""", [app_id, text])
+        return log_of(app_id, expect, n)
+
+    def opfs(path):
+        return page.evaluate(READ_OPFS_JS, path)
+
+    # --- permission prompt + persisted grant
+    n = len(logs)
+    page.dblclick("button.icon[title='V2']")
+    page.wait_for_selector(".dlg-overlay .dlg-btn[data-value='always']")
+    check("olvasását és módosítását" in page.inner_text(".dlg-msg"), "permission prompt explains the level")
+    shot(page, "permission")
+    page.click(".dlg-btn[data-value='always']")
+    check(log_of("v2", "INIT abi2", n) is not None, "v2 module recognised by fx_ exports")
+    page.wait_for_timeout(300)
+    grants = json.loads(opfs("system/grants.json") or "{}")
+    check(grants.get("apps", {}).get("v2") == ["files:write"], f"grant persisted to system/grants.json {grants}")
+    check(page.locator(".win .titlebar img.ico").count() == 1, "icon file in the title bar")
+
+    check(cmd("v2", "U", "UTC") is not None, "utc_offset_min import")
+    check(cmd("v2", "Y fonts/test.ttf", "SYS") == "SYS 8 FONTDATA", "system_read")
+    check(cmd("v2", "Y grants.json", "SYS") == "SYS -1 ", "grants.json hidden from system_read")
+
+    # --- files API with files:write
+    check(cmd("v2", "R docs/a.txt") == "DONE 1 0 alma", "READ")
+    root = cmd("v2", "L ")
+    check(root and "d\t0\t0\tdocs|" in root and "\tb.md|" in root and ".lomtar" not in root, f"LIST root {root!r}")
+    n = len(logs)
+    check(cmd("v2", "W docs/új.txt szia világ").endswith(" 0 "), "WRITE (UTF-8 path and content)")
+    check(log_of("v2", "CHANGED", n) is not None, "FILES_CHANGED event")
+    check(opfs("files/docs/új.txt") == "szia világ", "written to disk")
+    check(cmd("v2", "M docs/sub").split()[2] == "0", "MKDIR")
+    check(cmd("v2", "M docs/sub").split()[2] == "-4", "MKDIR existing → EXISTS")
+    check(cmd("v2", "C docs/új.txt docs/sub/másolat.txt").split()[2] == "0", "COPY")
+    check(cmd("v2", "V docs/sub/másolat.txt docs/áthelyezett.txt").split()[2] == "0", "MOVE")
+    check(opfs("files/docs/áthelyezett.txt") == "szia világ" and opfs("files/docs/sub/másolat.txt") is None,
+          "MOVE result on disk")
+    check(cmd("v2", "C docs/a.txt docs/új.txt").split()[2] == "-4", "COPY onto existing → EXISTS")
+    st = cmd("v2", "S docs/a.txt")
+    check(st and st.split("\t")[0].endswith(" 0 f") and st.split("\t")[1] == "4", f"STAT {st!r}")
+    check(cmd("v2", "T docs/a.txt").split()[2] == "-3", "TRASH needs files:manage → DENIED")
+    check(cmd("v2", "R ../titok").split()[2] == "-2", "path escape → INVALID")
+    check(cmd("v2", "R nincs.txt").split()[2] == "-1", "missing → NOT_FOUND")
+
+    # --- no permissions: only what the user picks
+    n = len(logs)
+    page.evaluate("(id) => { window.FluxOS.launch(id); }", "v2b")  # windows now cover the icons
+    check(log_of("v2b", "INIT", n) is not None and page.locator(".dlg-overlay").count() == 0,
+          "no prompt for an app without permissions")
+    check(cmd("v2b", "R docs/a.txt").split()[2] == "-3", "no permission → DENIED")
+    check(cmd("v2b", "L ").split()[2] == "-3", "LIST needs files:read")
+    n = len(logs)
+    cmd("v2b", "O txt 0", "REQ")
+    page.wait_for_selector(".dlg-files .dlg-row[data-name='docs']")
+    check(page.locator(".dlg-row[data-name='b.md']").count() == 0, "open dialog filters by extension")
+    page.dblclick(".dlg-row[data-name='docs']")
+    page.click(".dlg-row[data-name='a.txt']")
+    shot(page, "open-dialog")
+    page.click(".dlg-ok")
+    check(log_of("v2b", "DONE", n) == "DONE 3 0 docs/a.txt", "dialog_open returns the chosen path")
+    check(cmd("v2b", "R docs/a.txt") == "DONE 4 0 alma", "chosen file readable without permission")
+    n = len(logs)
+    cmd("v2b", "O - 0", "REQ")
+    page.wait_for_selector(".dlg-files")
+    page.click(".dlg-cancel")
+    check((log_of("v2b", "DONE", n) or "").split()[2] == "-6", "dialog cancel → CANCELLED")
+    n = len(logs)
+    cmd("v2b", "D jegyzet md", "REQ")
+    page.wait_for_selector(".dlg-files .dlg-name")
+    check(page.input_value(".dlg-name") == "jegyzet", "save dialog suggests the name")
+    page.click(".dlg-ok")
+    done = (log_of("v2b", "DONE", n) or "").split()
+    check(done[2:] == ["0", "jegyzet.md"], f"dialog_save adds the extension {done}")
+    check(cmd("v2b", "W jegyzet.md hello").split()[2] == "0", "saved file writable")
+    check(cmd("v2b", "W más.md x").split()[2] == "-3", "other files still DENIED")
+
+    # --- open with: two apps handle .txt → chooser, remembered
+    check(cmd("v2b", "X b.md", "OW") == "OW -3", "open_with needs access to the file")
+    n = len(logs)
+    check(cmd("v2b", "X docs/a.txt", "OW") == "OW 0", "open_with accepted")
+    page.wait_for_selector(".dlg-app[data-id='v2c']")
+    shot(page, "chooser")
+    page.click(".dlg-app[data-id='v2c']")
+    page.check(".dlg-always")
+    page.click(".dlg-btn[data-value='ok']")
+    check(log_of("v2c", "OPEN docs/a.txt", n) is not None, "fx_open delivered to the chosen app")
+    check(cmd("v2c", "R docs/a.txt") == "DONE 1 0 alma", "opened file readable by that app")
+    page.wait_for_timeout(300)
+    grants = json.loads(opfs("system/grants.json") or "{}")
+    check(grants.get("associations", {}).get("txt") == "v2c", f"association remembered {grants}")
+
+    # --- files:manage: trash, and the trash becomes visible
+    page.evaluate("(id) => { window.FluxOS.launch(id); }", "v2m")
+    page.click(".dlg-btn[data-value='once']")
+    page.wait_for_timeout(300)
+    grants = json.loads(opfs("system/grants.json") or "{}")
+    check("v2m" not in grants.get("apps", {}), "'Csak most' is not persisted")
+    tr = cmd("v2m", "T docs/áthelyezett.txt")
+    check(tr and tr.split()[2] == "0" and tr.split()[3].startswith(".lomtar/"), f"TRASH {tr!r}")
+    check(opfs("files/docs/áthelyezett.txt") is None, "trashed file left its folder")
+    check(".lomtar" in (cmd("v2m", "L ") or ""), "manage sees .lomtar")
+    check(cmd("v2", "E").split()[2] == "-3", "EMPTY_TRASH needs files:manage")
+    n = len(logs)
+    cmd("v2m", "E", "REQ")
+    page.wait_for_selector(".dlg-btn[data-value='yes']")
+    check("2 elem" in page.inner_text(".dlg-msg") or "1 elem" in page.inner_text(".dlg-msg"), "host asks before emptying the trash")
+    page.click(".dlg-btn[data-value='no']")
+    check((log_of("v2m", "DONE", n) or "").split()[2] == "-6", "declined → CANCELLED, nothing deleted")
+    check(".lomtar" in (cmd("v2m", "L ") or ""), "trash kept after declining")
+    n = len(logs)
+    cmd("v2m", "E", "REQ")
+    page.click(".dlg-btn[data-value='yes']")
+    check((log_of("v2m", "DONE", n) or "").split()[2] == "0", "EMPTY_TRASH after confirming")
+    check(".lomtar" not in (cmd("v2m", "L ") or "x.lomtar"), "trash gone")
+
+    # --- drop from the computer: staged by the host, imported where the app says
+    n = len(logs)
+    page.evaluate("""() => {
+      const w = window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2');
+      const dt = new DataTransfer();
+      dt.items.add(new File(['behúzott'], 'be.txt'));
+      dt.items.add(new File(['másik'], 'a.txt'));
+      w.el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }""")
+    drop = log_of("v2", "DROP", n)
+    check(drop is not None and drop.split()[2] == "2", f"DROP event with the item count {drop!r}")
+    res = cmd("v2", f"I docs {drop.split()[1]}") if drop else None
+    check(res is not None and res.split()[2] == "0" and "docs/be.txt" in res and "docs/a (2).txt" in res, f"IMPORT writes, taken names get (2) {res!r}")
+    check(opfs("files/docs/be.txt") == "behúzott" and opfs("files/docs/a (2).txt") == "másik", "dropped files on disk")
+    check(opfs("files/docs/a.txt") == "alma", "existing file untouched")
+    check(cmd("v2", f"I docs {drop.split()[1]}").split()[2] == "-1" if drop else False, "a drop is imported once")
+
+    # --- notify: a toast on the desktop; minimized apps still get frames
+    check(cmd("v2", "N Emlékeztető 09:00 Fogorvos (15 perc múlva)", "NOTIFIED") is not None, "notify import")
+    page.wait_for_selector("#toasts .toast", timeout=2000)
+    check(page.inner_text("#toasts .toast .toast-title") == "Emlékeztető", "toast title")
+    check("09:00 Fogorvos" in page.inner_text("#toasts .toast .toast-body"), "toast body")
+    check("V2" in page.inner_text("#toasts .toast .toast-app"), "toast names the app")
+    page.click("#toasts .toast .toast-x")
+    check(page.locator("#toasts .toast").count() == 0, "toast can be closed")
+    check(cmd("v2", "A", "ARMED") is not None, "timer armed")
+    n = len(logs)
+    page.evaluate("""() => { const w = window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2'); w.el.querySelector('.min').click(); }""")
+    check(log_of("v2", "TICK", n, timeout=4000) is not None, "minimized app still gets frames (timers run)")
+
+    # --- a crash shows the app's last PANIC message
+    cmd("v2m", "P", "PANIC")
+    page.wait_for_selector(".win .crash")
+    check("szándékos teszt-leállás" in page.inner_text(".win .crash"), "crash overlay shows the PANIC text")
+
+
+WIN_PIXEL_JS = """
+([id, x, y]) => {
+  const w = window.FluxOS.state.windows.find((w) => w.app.manifest.id === id);
+  return Array.from(w.canvas.getContext('2d').getImageData(x, y, 1, 1).data);
+}
+"""
+
+
+def run_hang(page, logs):
+    """Worker isolation: a hanging app does not stop the others; the watchdog closes it."""
+    def manifest(app_id, name, wasm):
+        return [{"path": f"apps/{app_id}/manifest.json", "text": json.dumps(
+                    {"id": app_id, "name": name, "icon": "⏳", "abi": 1, "entry": "app.wasm",
+                     "window": {"width": 260, "height": 160}})},
+                {"path": f"apps/{app_id}/app.wasm", "url": f"/assets/{wasm}"}]
+    page.evaluate(MOUNT_JS, manifest("probe", "Probe", "probe.wasm") + manifest("hang", "Hang", "hang.wasm")
+                  + [{"path": "data/probe/seed.txt", "text": "x"}])
+    page.evaluate("window.FluxOS.launch('probe')")
+    page.wait_for_timeout(300)
+    page.evaluate("window.FluxOS.launch('hang')")
+    page.wait_for_timeout(400)
+    win = lambda i: page.locator(".win").nth(i)
+    page.evaluate("""() => { const ws = document.querySelectorAll('.win'); ws[1].style.left = '420px'; }""")
+    check(page.evaluate(WIN_PIXEL_JS, ["hang", 5, 5]) == [0x20, 0x40, 0x80, 255], "hang probe draws")
+
+    win(1).locator("canvas").click()
+    page.keyboard.press("w")
+    page.wait_for_timeout(100)
+    page.keyboard.press("h")
+    page.wait_for_selector(".win .hang", timeout=4000)
+    check("nem válaszol" in page.inner_text(".win .hang"), "watchdog: \"nem válaszol\" shown")
+
+    # The other app keeps working while this one spins.
+    win(0).locator("canvas").click(position={"x": 30, "y": 30})
+    page.keyboard.press("r")
+    page.wait_for_timeout(200)
+    check(page.evaluate(WIN_PIXEL_JS, ["probe", 5, 5]) == [255, 0, 0, 255], "other app still answers while one hangs")
+    check(page.evaluate(WIN_PIXEL_JS, ["probe", 30, 30]) == [0, 255, 0, 255], "other app still gets mouse events")
+
+    page.click(".win .hang .wait")
+    check(page.locator(".win .hang").count() == 0, "Várok hides the notice")
+    page.wait_for_timeout(2500)
+    check(page.locator(".win .hang").count() == 1, "notice comes back while it still hangs")
+    page.click(".win .hang .kill")
+    page.wait_for_timeout(600)
+    check(page.evaluate("() => window.FluxOS.state.windows.map(w => w.app.manifest.id).join()") == "probe",
+          "Bezárás stops the hanging app, the other stays")
+    check(page.evaluate(READ_OPFS_JS, "data/hang/before.txt") == "elotte", "data written before the hang is on disk")
+
+
+def run_file_url(browser):
+    """Workers start from a Blob URL even when the host is opened via file://."""
+    page = browser.new_page()
+    page.goto((SITE / "index.html").as_uri())
+    kind = page.evaluate("() => window.FluxOS.probeRuntime()")
+    check(kind == "worker", f"file:// → runtime in {kind}")
+    page.close()
+
+
+def run_apps(page, ids):
+    assets = SITE / "assets" / "apps"
+    entries = []
+    for d in sorted(assets.iterdir()):
+        for f in d.rglob("*"):
+            if f.is_file():
+                entries.append({"path": f"apps/{d.name}/{f.relative_to(d)}", "url": f"/assets/apps/{d.name}/{f.relative_to(d)}"})
+    print(page.evaluate(MOUNT_JS, entries))
+    for app_id in ids:
+        page.evaluate(f"window.FluxOS.launch('{app_id}')")
+        page.wait_for_timeout(800)
+        page.screenshot(path=str(ROOT / "build" / f"shot-{app_id}.png"))
+
+
+def main():
+    httpd = serve()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+
+        def session(name, fn, query="", scale=1):
+            logs = []
+            page = browser.new_page(viewport={"width": 1100, "height": 720}, device_scale_factor=scale)
+            page.on("console", lambda m: logs.append(m.text))
+            page.on("pageerror", lambda e: logs.append("PAGEERROR " + str(e)))
+            page.goto(f"http://127.0.0.1:{PORT}/index.html{query}")
+            print(f"[{name}]")
+            fn(page, logs)
+            errors = [l for l in logs if "PAGEERROR" in l or ("crashed" in l and "[v2m]" not in l)]
+            check(not errors, f"no page errors {errors}")
+            page.close()
+
+        if len(sys.argv) > 1:
+            session("apps", lambda page, logs: run_apps(page, sys.argv[1:]))
+        else:
+            session("framebuffer ABI", run_probe)
+            session("mesh mode, 2×", run_mesh, "?debug=gl", 2)
+            session("mesh fallback", run_mesh_fallback, "?render=fb")
+            session("ABI v2", run_v2)
+            session("Worker: lefagyó app", run_hang, "?hang=1500")
+            session("tartalék: főszál", lambda page, logs: run_probe(page, logs, "thread"), "?worker=off")
+            print("[file://]")
+            run_file_url(browser)
+        browser.close()
+    httpd.shutdown()
+    sys.exit(1 if check.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

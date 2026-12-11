@@ -1,0 +1,10 @@
+{
+  "id": "files",
+  "name": "Fájlkezelő",
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 960, "height": 580 },
+  "permissions": ["files:manage"]
+}
