@@ -1,6 +1,7 @@
 {
   "id": "calendar",
   "name": "Naptár",
+  "names": { "en": "Calendar", "de": "Kalender", "fr": "Calendrier" },
   "icon": "icon.svg",
   "version": "0.2.0",
   "abi": 2,

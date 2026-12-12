@@ -12,6 +12,8 @@
 //! Both `,` and `.` are decimal separators; `×`, `÷`, `−` and `√` are accepted
 //! too. Implicit multiplication covers `2π`, `3(4+1)` and `(1+2)(3+4)`.
 
+use fluxos_egui::{t, tf};
+
 use std::f64::consts::{E, PI};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,17 +34,28 @@ pub enum Error {
 }
 
 impl Error {
-    /// Hungarian message for the display.
+    /// The message for the display, in the interface language.
     pub fn message(&self) -> String {
         match self {
-            Error::Empty => "Írj be egy kifejezést".into(),
-            Error::Syntax(s) => format!("Hibás kifejezés: {s}"),
-            Error::UnknownName(n) => format!("Ismeretlen név: {n}"),
-            Error::MissingParen => "Hiányzó zárójel".into(),
-            Error::DivByZero => "Nullával nem lehet osztani".into(),
-            Error::Domain(what) => format!("Értelmezési tartományon kívül: {what}"),
-            Error::Overflow => "Túl nagy szám".into(),
+            Error::Empty => t("Írj be egy kifejezést").into(),
+            Error::Syntax(s) => tf("Hibás kifejezés: {0}", &[&words(s)]),
+            Error::UnknownName(n) => tf("Ismeretlen név: {0}", &[n]),
+            Error::MissingParen => t("Hiányzó zárójel").into(),
+            Error::DivByZero => t("Nullával nem lehet osztani").into(),
+            Error::Domain(what) => tf("Értelmezési tartományon kívül: {0}", &[&words(what)]),
+            Error::Overflow => t("Túl nagy szám").into(),
         }
+    }
+}
+
+/// The Hungarian words an error can name (function names such as `ln` stay as they are).
+fn words(s: &str) -> String {
+    match s {
+        "hatványozás" => t("hatványozás").into(),
+        "négyzetgyök" => t("négyzetgyök").into(),
+        "faktoriális (csak nemnegatív egészre)" => t("faktoriális (csak nemnegatív egészre)").into(),
+        "hiányzó szám" => t("hiányzó szám").into(),
+        other => other.into(),
     }
 }
 
@@ -363,7 +376,8 @@ pub fn eval(input: &str, angle: Angle, ans: f64) -> Result<f64, Error> {
     Ok(v)
 }
 
-/// Formats for re-entry: decimal comma, up to 12 significant digits, no grouping.
+/// Formats for re-entry: the interface language's decimal mark (both are read back),
+/// up to 12 significant digits, no grouping.
 pub fn format(v: f64) -> String {
     if v == 0.0 {
         return "0".into();
@@ -380,7 +394,12 @@ pub fn format(v: f64) -> String {
         trim_zeros(&s).to_string()
     };
     let s = if s == "-0" { "0".to_string() } else { s };
-    s.replace('.', ",")
+    let dec = decimal();
+    if dec == '.' { s } else { s.replace('.', &dec.to_string()) }
+}
+
+fn decimal() -> char {
+    fluxos_egui::locale::decimal(fluxos_egui::i18n::lang())
 }
 
 fn trim_zeros(s: &str) -> &str {
@@ -399,7 +418,8 @@ pub fn format_grouped(v: f64) -> String {
         return s;
     }
     let (sign, rest) = s.strip_prefix('-').map(|r| ("-", r)).unwrap_or(("", &s));
-    let (int, frac) = rest.split_once(',').map(|(i, f)| (i, Some(f))).unwrap_or((rest, None));
+    let dec = decimal();
+    let (int, frac) = rest.split_once(dec).map(|(i, f)| (i, Some(f))).unwrap_or((rest, None));
     if int.len() <= 4 {
         return s;
     }
@@ -411,7 +431,7 @@ pub fn format_grouped(v: f64) -> String {
         g.push(c);
     }
     match frac {
-        Some(f) => format!("{sign}{g},{f}"),
+        Some(f) => format!("{sign}{g}{dec}{f}"),
         None => format!("{sign}{g}"),
     }
 }
@@ -425,6 +445,16 @@ mod tests {
     }
     fn err(s: &str) -> Error {
         eval(s, Angle::Deg, 0.0).expect_err(s)
+    }
+
+    #[test]
+    fn decimal_mark_follows_the_language() {
+        fluxos_egui::i18n::set_lang(fluxos_egui::i18n::Lang::En);
+        assert_eq!(format(4.5), "4.5");
+        assert_eq!(format_grouped(12345.25), "12\u{202f}345.25");
+        assert_eq!(ev("4,5+0.5"), 5.0, "both marks are read in every language");
+        fluxos_egui::i18n::set_lang(fluxos_egui::i18n::Lang::Hu);
+        assert_eq!(format(4.5), "4,5");
     }
 
     #[test]

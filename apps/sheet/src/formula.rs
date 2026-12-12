@@ -2,6 +2,8 @@
 //! printer. A formula is parsed into an [`Expr`] tree; it can be printed back
 //! in any locale (the UI's, or the file format's canonical English form).
 
+use fluxos_egui::i18n::Lang;
+use fluxos_egui::{t, tf};
 use std::fmt::Write;
 
 /// Errors a formula can produce.
@@ -19,6 +21,8 @@ pub enum ErrKind {
 
 /// Locale-dependent parts of the formula language.
 pub struct Locale {
+    /// The interface language this locale belongs to (number grouping, dates).
+    pub lang: Lang,
     pub decimal: char,
     pub arg_sep: char,
     pub true_word: &'static str,
@@ -37,6 +41,7 @@ pub const FUNCTIONS: &[&str] = &[
 
 /// The file formats' form: English names, `.` decimal, `,` separator.
 pub static FILE: Locale = Locale {
+    lang: Lang::En,
     decimal: '.',
     arg_sep: ',',
     true_word: "TRUE",
@@ -55,6 +60,7 @@ pub static FILE: Locale = Locale {
 
 /// Hungarian, as in the Hungarian Excel.
 pub static HU: Locale = Locale {
+    lang: Lang::Hu,
     decimal: ',',
     arg_sep: ';',
     true_word: "IGAZ",
@@ -106,6 +112,145 @@ pub static HU: Locale = Locale {
         (ErrKind::Circ, "#KÖR!"),
     ],
 };
+
+/// British English: Excel's English names, `.` decimal, `,` separator.
+pub static EN: Locale = Locale {
+    lang: Lang::En,
+    decimal: '.',
+    arg_sep: ',',
+    true_word: "TRUE",
+    false_word: "FALSE",
+    funcs: &[],
+    errors: &[
+        (ErrKind::Div0, "#DIV/0!"),
+        (ErrKind::Name, "#NAME?"),
+        (ErrKind::Value, "#VALUE!"),
+        (ErrKind::Ref, "#REF!"),
+        (ErrKind::NA, "#N/A"),
+        (ErrKind::Num, "#NUM!"),
+        (ErrKind::Circ, "#CIRC!"),
+    ],
+};
+
+/// German, as in the German Excel.
+pub static DE: Locale = Locale {
+    lang: Lang::De,
+    decimal: ',',
+    arg_sep: ';',
+    true_word: "WAHR",
+    false_word: "FALSCH",
+    funcs: &[
+        ("SUM", "SUMME"),
+        ("AVERAGE", "MITTELWERT"),
+        ("PRODUCT", "PRODUKT"),
+        ("ROUND", "RUNDEN"),
+        ("ROUNDUP", "AUFRUNDEN"),
+        ("ROUNDDOWN", "ABRUNDEN"),
+        ("SQRT", "WURZEL"),
+        ("POWER", "POTENZ"),
+        ("MOD", "REST"),
+        ("INT", "GANZZAHL"),
+        ("SUMIF", "SUMMEWENN"),
+        ("COUNT", "ANZAHL"),
+        ("COUNTA", "ANZAHL2"),
+        ("COUNTIF", "ZÄHLENWENN"),
+        ("IF", "WENN"),
+        ("AND", "UND"),
+        ("OR", "ODER"),
+        ("NOT", "NICHT"),
+        ("IFERROR", "WENNFEHLER"),
+        ("CONCATENATE", "VERKETTEN"),
+        ("LEN", "LÄNGE"),
+        ("LEFT", "LINKS"),
+        ("RIGHT", "RECHTS"),
+        ("MID", "TEIL"),
+        ("UPPER", "GROSS"),
+        ("LOWER", "KLEIN"),
+        ("TRIM", "GLÄTTEN"),
+        ("TODAY", "HEUTE"),
+        ("NOW", "JETZT"),
+        ("DATE", "DATUM"),
+        ("YEAR", "JAHR"),
+        ("MONTH", "MONAT"),
+        ("DAY", "TAG"),
+        ("VLOOKUP", "SVERWEIS"),
+        ("TRUE", "WAHR"),
+        ("FALSE", "FALSCH"),
+    ],
+    errors: &[
+        (ErrKind::Div0, "#DIV/0!"),
+        (ErrKind::Name, "#NAME?"),
+        (ErrKind::Value, "#WERT!"),
+        (ErrKind::Ref, "#BEZUG!"),
+        (ErrKind::NA, "#NV"),
+        (ErrKind::Num, "#ZAHL!"),
+        (ErrKind::Circ, "#ZIRKEL!"),
+    ],
+};
+
+/// French, as in the French Excel.
+pub static FR: Locale = Locale {
+    lang: Lang::Fr,
+    decimal: ',',
+    arg_sep: ';',
+    true_word: "VRAI",
+    false_word: "FAUX",
+    funcs: &[
+        ("SUM", "SOMME"),
+        ("AVERAGE", "MOYENNE"),
+        ("PRODUCT", "PRODUIT"),
+        ("ROUND", "ARRONDI"),
+        ("ROUNDUP", "ARRONDI.SUP"),
+        ("ROUNDDOWN", "ARRONDI.INF"),
+        ("SQRT", "RACINE"),
+        ("POWER", "PUISSANCE"),
+        ("INT", "ENT"),
+        ("SUMIF", "SOMME.SI"),
+        ("COUNT", "NB"),
+        ("COUNTA", "NBVAL"),
+        ("COUNTIF", "NB.SI"),
+        ("IF", "SI"),
+        ("AND", "ET"),
+        ("OR", "OU"),
+        ("NOT", "NON"),
+        ("IFERROR", "SIERREUR"),
+        ("CONCATENATE", "CONCATENER"),
+        ("LEN", "NBCAR"),
+        ("LEFT", "GAUCHE"),
+        ("RIGHT", "DROITE"),
+        ("MID", "STXT"),
+        ("UPPER", "MAJUSCULE"),
+        ("LOWER", "MINUSCULE"),
+        ("TRIM", "SUPPRESPACE"),
+        ("TODAY", "AUJOURDHUI"),
+        ("NOW", "MAINTENANT"),
+        ("YEAR", "ANNEE"),
+        ("MONTH", "MOIS"),
+        ("DAY", "JOUR"),
+        ("VLOOKUP", "RECHERCHEV"),
+        ("TRUE", "VRAI"),
+        ("FALSE", "FAUX"),
+    ],
+    errors: &[
+        (ErrKind::Div0, "#DIV/0!"),
+        (ErrKind::Name, "#NOM?"),
+        (ErrKind::Value, "#VALEUR!"),
+        (ErrKind::Ref, "#REF!"),
+        (ErrKind::NA, "#N/A"),
+        (ErrKind::Num, "#NOMBRE!"),
+        (ErrKind::Circ, "#CIRC!"),
+    ],
+};
+
+/// The formula language of an interface language.
+pub fn for_lang(lang: Lang) -> &'static Locale {
+    match lang {
+        Lang::Hu => &HU,
+        Lang::En => &EN,
+        Lang::De => &DE,
+        Lang::Fr => &FR,
+    }
+}
 
 impl Locale {
     /// Local name of a canonical function (canonical if the table has none).
@@ -332,13 +477,13 @@ fn tokenize(s: &str, loc: &Locale) -> Result<Vec<Tok>, String> {
             continue;
         }
         if c == '"' {
-            let mut t = String::new();
+            let mut s = String::new();
             i += 1;
             loop {
                 match chars.get(i) {
-                    None => return Err("lezáratlan idézőjel".into()),
+                    None => return Err(t("lezáratlan idézőjel").into()),
                     Some('"') if chars.get(i + 1) == Some(&'"') => {
-                        t.push('"');
+                        s.push('"');
                         i += 2;
                     }
                     Some('"') => {
@@ -346,22 +491,22 @@ fn tokenize(s: &str, loc: &Locale) -> Result<Vec<Tok>, String> {
                         break;
                     }
                     Some(&ch) => {
-                        t.push(ch);
+                        s.push(ch);
                         i += 1;
                     }
                 }
             }
-            out.push(Tok::Str(t));
+            out.push(Tok::Str(s));
             continue;
         }
         if c == '\'' {
-            let mut t = String::new();
+            let mut s = String::new();
             i += 1;
             loop {
                 match chars.get(i) {
-                    None => return Err("lezáratlan munkalapnév".into()),
+                    None => return Err(t("lezáratlan munkalapnév").into()),
                     Some('\'') if chars.get(i + 1) == Some(&'\'') => {
-                        t.push('\'');
+                        s.push('\'');
                         i += 2;
                     }
                     Some('\'') => {
@@ -369,16 +514,16 @@ fn tokenize(s: &str, loc: &Locale) -> Result<Vec<Tok>, String> {
                         break;
                     }
                     Some(&ch) => {
-                        t.push(ch);
+                        s.push(ch);
                         i += 1;
                     }
                 }
             }
             if chars.get(i) != Some(&'!') {
-                return Err("a munkalapnév után ! kell".into());
+                return Err(t("a munkalapnév után ! kell").into());
             }
             i += 1;
-            out.push(Tok::Sheet(t));
+            out.push(Tok::Sheet(s));
             continue;
         }
         if c == '#' {
@@ -392,7 +537,7 @@ fn tokenize(s: &str, loc: &Locale) -> Result<Vec<Tok>, String> {
                 }
             }
             let t: String = chars[start..i].iter().collect();
-            out.push(Tok::Err(loc.parse_error(&t).ok_or_else(|| format!("ismeretlen hibakód: {t}"))?));
+            out.push(Tok::Err(loc.parse_error(&t).ok_or_else(|| tf("ismeretlen hibakód: {0}", &[&t]))?));
             continue;
         }
         let starts_number = c.is_ascii_digit() || (c == loc.decimal && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit()));
@@ -409,7 +554,7 @@ fn tokenize(s: &str, loc: &Locale) -> Result<Vec<Tok>, String> {
             }
             // "1:3" style row ranges are not supported; a letter right after digits is an error below.
             let t: String = chars[start..i].iter().collect::<String>().replace(loc.decimal, ".");
-            out.push(Tok::Num(t.parse().map_err(|_| format!("hibás szám: {t}"))?));
+            out.push(Tok::Num(t.parse().map_err(|_| tf("hibás szám: {0}", &[&t]))?));
             continue;
         }
         if c.is_alphabetic() || c == '_' || c == '$' {
@@ -454,7 +599,7 @@ fn tokenize(s: &str, loc: &Locale) -> Result<Vec<Tok>, String> {
             '<' => Tok::Op("<"),
             '>' => Tok::Op(">"),
             '%' => Tok::Op("%"),
-            _ => return Err(format!("váratlan karakter: {c}")),
+            _ => return Err(tf("váratlan karakter: {0}", &[&c])),
         });
     }
     Ok(out)
@@ -534,12 +679,12 @@ impl Parser<'_> {
     }
 
     fn reference(&mut self, sheet: Option<String>, name: &str) -> Result<Expr, String> {
-        let (col, row, abs_col, abs_row) = parse_a1(name).ok_or_else(|| format!("ismeretlen név: {name}"))?;
+        let (col, row, abs_col, abs_row) = parse_a1(name).ok_or_else(|| tf("ismeretlen név: {0}", &[&name]))?;
         let a = CellRef { sheet: sheet.clone(), col, row, abs_col, abs_row };
         if self.peek() == Some(&Tok::Colon) {
             self.next();
-            let Some(Tok::Ident(n2)) = self.next() else { return Err("a tartomány vége hiányzik".into()) };
-            let (c2, r2, ac2, ar2) = parse_a1(&n2).ok_or_else(|| format!("hibás hivatkozás: {n2}"))?;
+            let Some(Tok::Ident(n2)) = self.next() else { return Err(t("a tartomány vége hiányzik").into()) };
+            let (c2, r2, ac2, ar2) = parse_a1(&n2).ok_or_else(|| tf("hibás hivatkozás: {0}", &[&n2]))?;
             let b = CellRef { sheet, col: c2, row: r2, abs_col: ac2, abs_row: ar2 };
             return Ok(Expr::Range(a, b));
         }
@@ -554,13 +699,13 @@ impl Parser<'_> {
             Some(Tok::LParen) => {
                 let e = self.expr(0)?;
                 if self.next() != Some(Tok::RParen) {
-                    return Err("hiányzó )".into());
+                    return Err(t("hiányzó )").into());
                 }
                 Ok(Expr::Paren(Box::new(e)))
             }
             Some(Tok::Sheet(s)) => match self.next() {
                 Some(Tok::Ident(n)) => self.reference(Some(s), &n),
-                _ => Err("a munkalapnév után cella kell".into()),
+                _ => Err(t("a munkalapnév után cella kell").into()),
             },
             Some(Tok::Ident(name)) => {
                 if self.peek() == Some(&Tok::LParen) {
@@ -579,7 +724,7 @@ impl Parser<'_> {
                             match self.next() {
                                 Some(Tok::Sep) => continue,
                                 Some(Tok::RParen) => break,
-                                _ => return Err(format!("hiányzó ) a(z) {name} után")),
+                                _ => return Err(tf("hiányzó ) a(z) {0} után", &[&name])),
                             }
                         }
                     }
@@ -595,17 +740,17 @@ impl Parser<'_> {
                 }
                 self.reference(None, &name)
             }
-            Some(t) => Err(format!("váratlan elem: {}", tok_text(&t))),
-            None => Err("a képlet hiányos".into()),
+            Some(t) => Err(tf("váratlan elem: {0}", &[&tok_text(&t)])),
+            None => Err(t("a képlet hiányos").into()),
         }
     }
 }
 
-fn tok_text(t: &Tok) -> String {
-    match t {
+fn tok_text(tok: &Tok) -> String {
+    match tok {
         Tok::Op(o) => o.to_string(),
         Tok::RParen => ")".into(),
-        Tok::Sep => "elválasztó".into(),
+        Tok::Sep => t("elválasztó").into(),
         Tok::Colon => ":".into(),
         other => format!("{other:?}"),
     }
@@ -639,12 +784,12 @@ pub fn shift(e: &Expr, dc: i64, dr: i64) -> Expr {
 pub fn parse(src: &str, loc: &Locale) -> Result<Expr, String> {
     let toks = tokenize(src, loc)?;
     if toks.is_empty() {
-        return Err("üres képlet".into());
+        return Err(t("üres képlet").into());
     }
     let mut p = Parser { toks, i: 0, loc };
     let e = p.expr(0)?;
     if p.i < p.toks.len() {
-        return Err(format!("fölösleges elem: {}", tok_text(&p.toks[p.i])));
+        return Err(tf("fölösleges elem: {0}", &[&tok_text(&p.toks[p.i])]));
     }
     Ok(e)
 }
@@ -718,6 +863,25 @@ fn write_expr(s: &mut String, e: &Expr, loc: &Locale) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formulas_in_every_language() {
+        let e = parse("SZUM(A1:B2;3,5)*2", &HU).unwrap();
+        assert_eq!(print(&e, &EN), "SUM(A1:B2,3.5)*2");
+        assert_eq!(print(&e, &DE), "SUMME(A1:B2;3,5)*2");
+        assert_eq!(print(&e, &FR), "SOMME(A1:B2;3,5)*2");
+        let de = parse("WENN(A1>1,5;WAHR;SVERWEIS(B1;C1:D9;2;FALSCH))", &DE).unwrap();
+        assert_eq!(print(&de, &FILE), "IF(A1>1.5,TRUE,VLOOKUP(B1,C1:D9,2,FALSE))");
+        assert_eq!(print(&de, &FR), "SI(A1>1,5;VRAI;RECHERCHEV(B1;C1:D9;2;FAUX))");
+        assert_eq!(print(&parse("sum(a1;2)", &FR).unwrap(), &FR), "SOMME(A1;2)", "English names accepted when typing");
+        assert_eq!(print(&parse("#WERT!+1", &DE).unwrap(), &EN), "#VALUE!+1");
+        for loc in [&HU, &EN, &DE, &FR] {
+            for f in FUNCTIONS {
+                let local = loc.func_name(f);
+                assert_eq!(loc.canonical(local), Some(*f), "{local} in {:?}", loc.lang);
+            }
+        }
+    }
 
     #[test]
     fn addresses() {

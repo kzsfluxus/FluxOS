@@ -10,6 +10,7 @@ Usage: python3 tests/host_test.py [app-id ...]
 """
 import http.server
 import json
+import zipfile
 import os
 import pathlib
 import socketserver
@@ -216,9 +217,12 @@ def shot(page, name):
 
 
 def v2_manifest(app_id, perms, exts):
-    return json.dumps({"id": app_id, "name": app_id.upper(), "icon": "icon.svg", "abi": 2, "entry": "app.wasm",
-                       "window": {"width": 220, "height": 120}, "permissions": perms,
-                       "handles": [{"ext": exts, "name": "teszt"}] if exts else []})
+    m = {"id": app_id, "name": app_id.upper(), "icon": "icon.svg", "abi": 2, "entry": "app.wasm",
+         "window": {"width": 220, "height": 120}, "permissions": perms,
+         "handles": [{"ext": exts, "name": "teszt"}] if exts else []}
+    if app_id == "v2s":
+        m["names"] = {"en": "Settings probe", "de": "Einstellungsprobe", "fr": "Sonde"}
+    return json.dumps(m)
 
 
 ICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='4' fill='#5fa8d3'/></svg>"
@@ -230,13 +234,14 @@ def run_v2(page, logs):
                {"path": "files/docs/a.txt", "text": "alma"},
                {"path": "files/b.md", "text": "# cím"}]
     for app_id, perms, exts in [("v2", ["files:write"], ["txt"]), ("v2b", [], ["md"]),
-                                ("v2c", [], ["txt"]), ("v2m", ["files:manage"], [])]:
+                                ("v2c", [], ["txt"]), ("v2m", ["files:manage"], []), ("v2s", ["system:settings"], []),
+                                ("v2e", ["files:read", "files:export"], [])]:
         entries += [{"path": f"apps/{app_id}/manifest.json", "text": v2_manifest(app_id, perms, exts)},
                     {"path": f"apps/{app_id}/app.wasm", "url": "/assets/v2.wasm"},
                     {"path": f"apps/{app_id}/icon.svg", "text": ICON_SVG}]
     apps = page.evaluate(MOUNT_JS, entries)
-    check(apps == ["v2", "v2b", "v2c", "v2m"], f"v2 apps discovered {apps}")
-    check(page.locator("button.icon img.glyph").count() == 4, "manifest icon files shown")
+    check(apps == ["v2", "v2b", "v2c", "v2e", "v2m", "v2s"], f"v2 apps discovered {apps}")
+    check(page.locator("button.icon img.glyph").count() == 6, "manifest icon files shown")
 
     def log_of(app_id, prefix, after, timeout=3000):
         tag = f"[{app_id}] {prefix}"
@@ -398,6 +403,81 @@ def run_v2(page, logs):
     n = len(logs)
     page.evaluate("""() => { const w = window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2'); w.el.querySelector('.min').click(); }""")
     check(log_of("v2", "TICK", n, timeout=4000) is not None, "minimized app still gets frames (timers run)")
+
+    # --- system settings: only with system:settings; every app hears about the change
+    page.evaluate("(id) => { window.FluxOS.launch(id); }", "v2s")
+    page.wait_for_selector(".dlg-btn[data-value='always']")
+    check("beállításainak" in page.inner_text(".dlg-msg"), "host asks for system:settings")
+    page.click(".dlg-btn[data-value='always']")
+    page.wait_for_timeout(300)
+    n = len(logs)
+    check(cmd("v2s", 'G lang "en"', "SET") == "SET 0", "settings_set with the permission")
+    seen = log_of("v2", "SETTINGS", n)
+    check(seen is not None and '"lang": "en"' in seen, f"other apps get SETTINGS_CHANGED and the new file {seen!r}")
+    page.wait_for_timeout(300)
+    check('"lang": "en"' in (opfs("system/settings.json") or ""), "settings.json written to the drive")
+    grants = json.loads(opfs("system/grants.json") or "{}")
+    check("system:settings" in grants.get("apps", {}).get("v2s", []), f"system:settings remembered {grants}")
+    check(cmd("v2", 'G lang "de"', "SET") == "SET -3", "no permission → DENIED")
+    check(cmd("v2s", 'G lang "xx"', "SET") == "SET -2", "unknown language → INVALID")
+    check(cmd("v2s", "G zoom 3", "SET") == "SET -2", "zoom out of range → INVALID")
+    check(cmd("v2s", "G theme 1", "SET") == "SET -2", "unknown key → INVALID")
+    n = len(logs)
+    check(cmd("v2s", "G zoom 1.25", "SET") == "SET 0", "zoom set")
+    seen = log_of("v2", "SETTINGS", n)
+    check(seen is not None and '"zoom": 1.25' in seen and '"lang": "en"' in seen, f"both values kept {seen!r}")
+    check(page.evaluate("() => document.documentElement.lang") == "en", "the host's own UI follows the language")
+    names = page.evaluate("() => [...document.querySelectorAll('button.icon')].map((b) => b.textContent.trim())")
+    check(any("Settings probe" in n for n in names) and any(n.endswith("V2") for n in names), f"desktop names from the manifest's names {names}")
+    check(page.get_attribute("#btn-home", "title") == "Desktop", "static host text translated")
+    titles = page.evaluate("() => window.FluxOS.state.windows.map((w) => w.el.querySelector('.close').title)")
+    check(titles and all(t == "Close" for t in titles), f"open windows' buttons translated {titles}")
+
+    # --- files:export: downloads (one file as it is, more in a zip), browser tabs, printing
+    page.evaluate("(id) => { window.FluxOS.launch(id); }", "v2e")
+    for _ in range(2):  # files:read, then files:export
+        page.wait_for_selector(".dlg-btn[data-value='always']")
+        if "kiadni a gépre" in page.inner_text(".dlg-msg"):
+            check(True, "host asks for files:export")
+        page.click(".dlg-btn[data-value='always']")
+        page.wait_for_timeout(200)
+    page.wait_for_timeout(300)
+    grants = json.loads(opfs("system/grants.json") or "{}")
+    check("files:export" in grants.get("apps", {}).get("v2e", []), f"files:export remembered {grants}")
+    with page.expect_download() as dl:
+        check(cmd("v2e", "K docs/a.txt", "EXP") == "EXP 0", "file_export with the permission")
+    d = dl.value
+    check(d.suggested_filename == "a.txt" and open(d.path(), encoding="utf-8").read() == "alma", f"one file downloads as it is ({d.suggested_filename})")
+    with page.expect_download() as dl:
+        check(cmd("v2e", "K docs|b.md", "EXP") == "EXP 0", "several items")
+    d = dl.value
+    with zipfile.ZipFile(d.path()) as z:
+        names = sorted(z.namelist())
+        # docs/ holds what the earlier steps wrote too; every entry is under docs/ or is b.md.
+        ok = "b.md" in names and "docs/a.txt" in names and all(n == "b.md" or n.startswith("docs/") for n in names) \
+            and z.read("docs/a.txt") == b"alma" and z.read("b.md").decode() == "# cím" and z.testzip() is None
+    check(d.suggested_filename.startswith("FluxOS-") and d.suggested_filename.endswith(".zip") and ok, f"several items in a zip {d.suggested_filename} {names}")
+    with page.expect_download() as dl:
+        cmd("v2e", "K docs", "EXP")
+    check(dl.value.suggested_filename == "docs.zip", "a folder downloads as <name>.zip")
+    check(cmd("v2", "K docs/a.txt", "EXP") == "EXP -3", "no files:export → DENIED")
+    check(cmd("v2e", "K ../x", "EXP") == "EXP -2", "bad path → INVALID")
+    check(cmd("v2e", "B text/html 0 <b>x</b>", "SHOW") == "SHOW -2", "only PDF, pictures and text are shown")
+    check(cmd("v2", "B text/plain 0 x", "SHOW") == "SHOW -3", "browser_show needs files:export too")
+    popup_text = None
+    try:
+        with page.context.expect_page(timeout=3000) as pg:
+            check(cmd("v2e", "B text/plain 0 helló böngésző", "SHOW") == "SHOW 0", "browser_show with the permission")
+        tab = pg.value
+        tab.wait_for_load_state()
+        popup_text = tab.inner_text("body")
+        tab.close()
+    except Exception:
+        popup_text = page.inner_text("#toasts") if page.locator("#toasts").count() else None
+    check(popup_text is not None and ("helló böngésző" in popup_text or "letiltotta" in popup_text), f"a new tab with the text, or a notice when blocked ({popup_text!r})")
+    check(cmd("v2e", "B application/pdf 1 %PDF-1.4", "SHOW") == "SHOW 0", "printing asked")
+    page.wait_for_timeout(300)
+    check(page.locator("iframe.print-frame").count() == 1, "the print frame is in the page")
 
     # --- a crash shows the app's last PANIC message
     cmd("v2m", "P", "PANIC")

@@ -18,6 +18,10 @@ fn save(r: &Renderer, path: PathBuf) {
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
+    // FLUXOS_LANG=de renders the shots in that language: it goes into the system settings, as on a drive.
+    if let Ok(lang) = std::env::var("FLUXOS_LANG") {
+        fluxos_egui::sys::test_put_system("settings.json", Some(format!("{{\"lang\": \"{lang}\"}}").as_bytes()));
+    }
     let ctx = fluxos_egui::new_context();
     let mut app = WriterApp::new(&ctx);
     let mut r = Renderer::new(ctx, 1.0);
@@ -87,6 +91,7 @@ fn main() {
     app.cur = Pos::new(2, 18);
     frames(&mut r, &mut app, 6);
     save(&r, out.join("writer.png"));
+    std::fs::write(out.join("writer.pdf"), app.pdf_bytes(&r.ctx.clone())).unwrap();
 
     // The LibreOffice .odt sample (table, picture) with its banner.
     let bytes = std::fs::read(format!("{}/../../office/tests/fixtures/sample.odt", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -141,6 +146,7 @@ fn main() {
     app.find_next(false);
     frames(&mut r, &mut app, 6);
     save(&r, out.join("writer-table.png"));
+    std::fs::write(out.join("writer-table.pdf"), app.pdf_bytes(&r.ctx.clone())).unwrap();
 
     // Pages: a longer text, scrolled to the end of page 1, with a manual page break later.
     app.doc.dirty = false;
@@ -164,4 +170,5 @@ fn main() {
     app.move_to(Pos::new(17, 40), false);
     frames(&mut r, &mut app, 8);
     save(&r, out.join("writer-pages.png"));
+    std::fs::write(out.join("writer-pages.pdf"), app.pdf_bytes(&r.ctx.clone())).unwrap();
 }

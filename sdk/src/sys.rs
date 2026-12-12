@@ -40,6 +40,9 @@ mod raw {
         pub fn dialog_save(n: *const u8, nn: usize, f: *const u8, fn_: usize) -> u32;
         pub fn open_with(p: *const u8, n: usize) -> i32;
         pub fn notify(t: *const u8, tn: usize, b: *const u8, bn: usize);
+        pub fn settings_set(k: *const u8, kn: usize, v: *const u8, vn: usize) -> i32;
+        pub fn file_export(p: *const u8, n: usize) -> i32;
+        pub fn browser_show(b: *const u8, bn: usize, m: *const u8, mn: usize, print: u32) -> i32;
     }
 }
 
@@ -141,6 +144,21 @@ mod imp {
         pub fn notify(title: &str, body: &str) {
             unsafe { raw::notify(title.as_ptr(), title.len(), body.as_ptr(), body.len()) }
         }
+
+        /// Changes a system setting (`system:settings`); `value` is a JSON string or number.
+        pub fn settings_set(key: &str, value: &str) -> i32 {
+            unsafe { raw::settings_set(key.as_ptr(), key.len(), value.as_ptr(), value.len()) }
+        }
+
+        /// Hands files of files/ to the computer as a download (`files:export`); paths one per line.
+        pub fn file_export(paths: &str) -> i32 {
+            unsafe { raw::file_export(paths.as_ptr(), paths.len()) }
+        }
+
+        /// Opens bytes in a browser tab, or in the print dialog (`files:export`).
+        pub fn browser_show(bytes: &[u8], mime: &str, print: bool) -> i32 {
+            unsafe { raw::browser_show(bytes.as_ptr(), bytes.len(), mime.as_ptr(), mime.len(), print as u32) }
+        }
     }
 }
 
@@ -229,6 +247,90 @@ mod imp {
             m.clear();
             for (p, b) in files {
                 m.insert(p.to_string(), b.to_vec());
+            }
+        })
+    }
+
+    thread_local! {
+        static SETTINGS_DENIED: RefCell<bool> = const { RefCell::new(false) };
+    }
+
+    /// Like the host: checks the permission, then rewrites settings.json.
+    pub fn settings_set(key: &str, value: &str) -> i32 {
+        if SETTINGS_DENIED.with(|d| *d.borrow()) {
+            return -3;
+        }
+        let parsed = crate::settings::parse(&format!("{{\"v\": {value}}}"));
+        let Some((_, v)) = parsed.into_iter().next().filter(|(_, v)| crate::settings::valid(key, v)) else { return -2 };
+        system_map(|m| {
+            let cur = m.get("settings.json").map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_else(|| "{}".into());
+            m.insert("settings.json".into(), crate::settings::with(&cur, key, v).into_bytes());
+        });
+        0
+    }
+
+    thread_local! {
+        static EXPORT_DENIED: RefCell<bool> = const { RefCell::new(false) };
+        static EXPORTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        static SHOWN: RefCell<Vec<(String, bool, usize)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Like the host: permission, then each path must exist among the shared files (or be a folder of them).
+    pub fn file_export(paths: &str) -> i32 {
+        if EXPORT_DENIED.with(|d| *d.borrow()) {
+            return -3;
+        }
+        let list: Vec<&str> = paths.lines().filter(|p| !p.is_empty()).collect();
+        if list.is_empty() {
+            return -2;
+        }
+        let known = |p: &str| SHARED.with(|s| s.borrow().keys().any(|k| k == p || k.starts_with(&format!("{p}/"))));
+        if !list.iter().all(|p| known(p)) {
+            return -1;
+        }
+        EXPORTED.with(|e| e.borrow_mut().extend(list.iter().map(|p| p.to_string())));
+        0
+    }
+
+    pub fn browser_show(bytes: &[u8], mime: &str, print: bool) -> i32 {
+        if EXPORT_DENIED.with(|d| *d.borrow()) {
+            return -3;
+        }
+        if !["application/pdf", "image/png", "image/jpeg", "text/plain"].contains(&mime) {
+            return -2;
+        }
+        SHOWN.with(|s| s.borrow_mut().push((mime.to_string(), print, bytes.len())));
+        0
+    }
+
+    /// Makes `file_export` and `browser_show` answer DENIED, as without `files:export` (tests).
+    pub fn test_export_denied(denied: bool) {
+        EXPORT_DENIED.with(|d| *d.borrow_mut() = denied);
+    }
+
+    /// Paths handed to the computer so far (and forgets them).
+    pub fn test_exported() -> Vec<String> {
+        EXPORTED.with(|e| std::mem::take(&mut *e.borrow_mut()))
+    }
+
+    /// What was shown in the browser so far: (type, print, size) (and forgets it).
+    pub fn test_shown() -> Vec<(String, bool, usize)> {
+        SHOWN.with(|s| std::mem::take(&mut *s.borrow_mut()))
+    }
+
+    /// Makes `settings_set` answer DENIED, as for an app without `system:settings` (tests).
+    pub fn test_settings_denied(denied: bool) {
+        SETTINGS_DENIED.with(|d| *d.borrow_mut() = denied);
+    }
+
+    /// Puts one file into the stub's system/ (`None` removes it), keeping the rest (tests).
+    pub fn test_put_system(path: &str, data: Option<&[u8]>) {
+        system_map(|m| match data {
+            Some(b) => {
+                m.insert(path.to_string(), b.to_vec());
+            }
+            None => {
+                m.remove(path);
             }
         })
     }

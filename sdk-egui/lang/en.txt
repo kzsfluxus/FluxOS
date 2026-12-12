@@ -1,0 +1,24 @@
+# FluxOS SDK — words every app uses. "magyar = English" (British English).
+Mégse = Cancel
+Mentés = Save
+Mentés másként… = Save as…
+Megnyitás… = Open…
+Megnyitás = Open
+Új = New
+Bezárás = Close
+Vissza = Undo
+Újra = Redo
+Igen = Yes
+Nem = No
+Elvetés = Discard
+Mentetlen változások = Unsaved changes
+
+# File errors (files::Error)
+nem található = not found
+érvénytelen útvonal = invalid path
+nincs hozzá engedély = not permitted
+már létezik = already exists
+írási/olvasási hiba = read/write error
+megszakítva = cancelled
+a meghajtó csak olvasható = the drive is read-only
+ismeretlen hiba = unknown error

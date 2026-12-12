@@ -12,7 +12,10 @@
 //! ```
 
 pub mod fonts;
+pub mod i18n;
+pub mod locale;
 pub mod mesh;
+pub mod pdf;
 pub mod raster;
 pub mod theme;
 
@@ -21,6 +24,20 @@ pub use fluxos_sdk::files;
 pub use fluxos_sdk::fs as data;
 pub use fluxos_sdk::time;
 pub use fonts::new_context;
+pub use i18n::{t, tf, FileErrorText};
+
+/// Applies the system settings to a context: the interface language and zoom.
+pub fn apply_settings(ctx: &egui::Context) {
+    i18n::reload();
+    let zoom = fluxos_sdk::settings::read()
+        .into_iter()
+        .find_map(|(k, v)| match (k.as_str(), v) {
+            ("zoom", fluxos_sdk::settings::Value::Num(z)) => Some(z.clamp(fluxos_sdk::settings::ZOOM_MIN, fluxos_sdk::settings::ZOOM_MAX) as f32),
+            _ => None,
+        })
+        .unwrap_or(1.0);
+    ctx.set_zoom_factor(zoom);
+}
 
 use egui::epaint::ClippedPrimitive;
 use egui::{pos2, vec2, Color32, Event, Key, Modifiers, PointerButton, RawInput, Rect, TexturesDelta, ViewportId};
@@ -53,6 +70,10 @@ pub trait EguiApp: Sized {
     /// The host asks the app to open a file (relative to files/), e.g. from
     /// "open with". The file is already readable and writable for this app.
     fn open_file(&mut self, _path: String) {}
+    /// The system settings changed (language, zoom). The SDK has already
+    /// switched [`i18n::lang`] and the zoom; apps with language-dependent data
+    /// (e.g. number formats) update them here.
+    fn settings_changed(&mut self) {}
 }
 
 /// Time spent in each stage of one frame, in milliseconds.
@@ -130,8 +151,10 @@ pub fn run_pass<A: EguiApp>(
     events: Vec<Event>,
     focused: bool,
 ) -> Pass {
+    // The interface zoom (settings) makes points bigger: fewer of them fit.
+    let zoom = ctx.zoom_factor();
     let mut raw = RawInput {
-        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(css.0, css.1))),
+        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(css.0 / zoom, css.1 / zoom))),
         time: Some(time_s),
         events,
         focused,
@@ -411,8 +434,9 @@ impl<A: EguiApp> Runtime<A> {
     }
 
     pub fn event(&mut self, kind: u32, a: i32, b: i32, c: i32) {
-        // Coordinates are logical pixels in both modes.
-        let pos = pos2(a as f32, b as f32);
+        // Coordinates are logical pixels in both modes; egui wants points (zoom).
+        let zoom = self.ctx.zoom_factor();
+        let pos = pos2(a as f32 / zoom, b as f32 / zoom);
         match kind {
             1 => {
                 self.mods = modifiers(c);
@@ -448,6 +472,11 @@ impl<A: EguiApp> Runtime<A> {
             9 => files::on_done(a as u32, b, c.max(0) as u32),
             10 => files::on_changed(),
             11 => files::on_drop(a as u32, b.max(0) as u32),
+            12 => {
+                apply_settings(&self.ctx);
+                self.app.settings_changed();
+                self.dirty = true;
+            }
             _ => {}
         }
         self.dirty = true;
@@ -706,6 +735,10 @@ mod tests {
         want: Option<BenchKind>,
         live: Option<LiveResult>,
         opened: Option<String>,
+        settings_seen: usize,
+        width: f32,
+        label: String,
+        clicked: bool,
     }
     impl EguiApp for Hello {
         fn new(_ctx: &egui::Context) -> Self {
@@ -714,8 +747,10 @@ mod tests {
         fn ui(&mut self, ui: &mut egui::Ui) {
             egui::CentralPanel::default_margins().show(ui, |ui| {
                 ui.label("Árvíztűrő tükörfúrógép");
-                let _ = ui.button("OK");
+                self.clicked |= ui.button("OK").clicked();
             });
+            self.width = ui.max_rect().width();
+            self.label = t("Mégse").to_string();
         }
         fn take_benchmark_request(&mut self) -> Option<BenchKind> {
             self.want.take()
@@ -726,6 +761,44 @@ mod tests {
         fn open_file(&mut self, path: String) {
             self.opened = Some(path);
         }
+        fn settings_changed(&mut self) {
+            self.settings_seen += 1;
+        }
+    }
+
+    #[test]
+    fn settings_change_language_and_zoom_while_running() {
+        fluxos_sdk::sys::test_put_system("settings.json", None);
+        let mut rt = Runtime::<Hello>::new(300, 200);
+        rt.frame(0.0);
+        assert_eq!((rt.app.width, rt.app.label.as_str()), (300.0, "Mégse"));
+        fluxos_sdk::sys::test_put_system("settings.json", Some(b"{\"lang\": \"en\", \"zoom\": 1.5}"));
+        rt.event(12, 0, 0, 0);
+        assert_eq!(rt.app.settings_seen, 1);
+        rt.frame(16.0);
+        assert_eq!((rt.app.width, rt.app.label.as_str()), (200.0, "Cancel"), "points: 300 / 1.5; English");
+        // A click in window pixels lands on the zoomed button: find it by scanning.
+        let mut hit = false;
+        for y in (0..200).step_by(4) {
+            for x in (0..300).step_by(6) {
+                rt.event(4, x, y, 0);
+                rt.event(2, x, y, 0);
+                rt.event(3, x, y, 0);
+                rt.frame(32.0);
+                if rt.app.clicked {
+                    hit = true;
+                    // The button is below the label: at 1.5× it starts lower than at 1×.
+                    assert!(y > 30, "click at {x},{y}");
+                    break;
+                }
+            }
+            if hit {
+                break;
+            }
+        }
+        assert!(hit, "the zoomed button can be clicked");
+        fluxos_sdk::sys::test_put_system("settings.json", None);
+        crate::i18n::set_lang(crate::i18n::Lang::Hu);
     }
 
     #[test]

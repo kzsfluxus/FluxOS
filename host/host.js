@@ -18,11 +18,15 @@
   const enc = new TextEncoder();
   const dec = new TextDecoder('utf-8');
   const $ = (id) => document.getElementById(id);
+  /** The host's text in the interface language (host/i18n.js). */
+  const T = (s, ...a) => (window.FluxI18n ? window.FluxI18n.t(s, ...a) : s);
+  const appName = (m) => (window.FluxI18n ? window.FluxI18n.appName(m) : m.name || m.id);
 
   const state = {
     fs: null,          // HandleFS | FileListFS
     system: new Map(), // system/ files (read-only for apps), path → bytes
     grants: { apps: {}, associations: {} }, // system/grants.json
+    settings: {},      // system/settings.json (language, zoom…)
     apps: [],          // { manifest, dir, iconUrl?, error? }
     windows: [],       // Win[]
     focused: null,
@@ -280,13 +284,13 @@
     const el = $('sync');
     if (!state.fs) { el.textContent = ''; return; }
     if (!state.fs.writable) {
-      el.textContent = 'Csak olvasható';
+      el.textContent = T('Csak olvasható');
       el.className = 'warn';
-      el.title = 'A változtatások nem kerülnek lemezre.';
+      el.title = T('A változtatások nem kerülnek lemezre.');
       return;
     }
     const n = pendingWrites();
-    el.textContent = n ? 'Mentés…' : 'Mentve';
+    el.textContent = n ? T('Mentés…') : T('Mentve');
     el.className = '';
   }
 
@@ -300,16 +304,18 @@
       const dir = `apps/${e.name}`;
       try {
         const m = JSON.parse(dec.decode(await state.fs.readFile(`${dir}/manifest.json`)));
-        if (!ABI_VERSIONS.includes(m.abi)) throw new Error(`nem támogatott ABI: ${m.abi}`);
-        if (!m.id || !/^[a-z0-9][a-z0-9_-]*$/.test(m.id)) throw new Error('érvénytelen id');
+        if (!ABI_VERSIONS.includes(m.abi)) throw new Error(T('nem támogatott ABI: {0}', m.abi));
+        if (!m.id || !/^[a-z0-9][a-z0-9_-]*$/.test(m.id)) throw new Error(T('érvénytelen id'));
         m.entry = safePath(m.entry || 'app.wasm');
-        if (!m.entry) throw new Error('érvénytelen entry');
+        if (!m.entry) throw new Error(T('érvénytelen entry'));
         m.level = permissionLevel(m.permissions || []);
+        m.settings = (m.permissions || []).includes(PERM_SETTINGS);
+        m.export = (m.permissions || []).includes(PERM_EXPORT);
         m.exts = handledExtensions(m.handles || []);
         const app = { manifest: m, dir };
         if (typeof m.icon === 'string' && /\.(svg|png)$/i.test(m.icon)) {
           const iconPath = safePath(m.icon);
-          if (!iconPath) throw new Error('érvénytelen ikon');
+          if (!iconPath) throw new Error(T('érvénytelen ikon'));
           const bytes = await state.fs.readFile(`${dir}/${iconPath}`);
           const type = iconPath.toLowerCase().endsWith('.svg') ? 'image/svg+xml' : 'image/png';
           app.iconUrl = URL.createObjectURL(new Blob([bytes], { type }));
@@ -346,9 +352,9 @@
     for (const app of state.apps) {
       const b = document.createElement('button');
       b.className = 'icon' + (app.error ? ' broken' : '');
-      b.title = app.error ? `Hibás app: ${app.error}` : (app.manifest.name || app.manifest.id);
+      b.title = app.error ? T('Hibás app: {0}', app.error) : appName(app.manifest);
       const n = document.createElement('span');
-      n.textContent = app.manifest.name || app.manifest.id;
+      n.textContent = appName(app.manifest);
       b.append(iconNode(app), n);
       b.addEventListener('dblclick', () => launch(app));
       b.addEventListener('keydown', (e) => { if (e.key === 'Enter') launch(app); });
@@ -357,7 +363,7 @@
     if (state.apps.length === 0) {
       const p = document.createElement('p');
       p.style.cssText = 'grid-column: 1 / -1; color: var(--muted)';
-      p.textContent = 'Nincs app az apps/ mappában.';
+      p.textContent = T('Nincs app az apps/ mappában.');
       desk.append(p);
     }
   }
@@ -370,7 +376,7 @@
    * @param {{ openPath?: string }} opts  a file (relative to files/) to hand to the app
    */
   async function launch(app, opts = {}) {
-    if (app.error) { alert(`Ez az app nem indítható:\n${app.error}`); return; }
+    if (app.error) { alert(T('Ez az app nem indítható:\n{0}', app.error)); return; }
     const existing = state.windows.find((w) => w.app === app);
     if (existing) {
       focusWin(existing);
@@ -379,19 +385,21 @@
     }
 
     const m = app.manifest;
-    const level = await resolvePermissions(app);
+    const { level, settings, exportOk } = await resolvePermissions(app);
     let module, files;
     try {
       const bytes = await state.fs.readFile(`${app.dir}/${m.entry}`);
       module = await WebAssembly.compile(bytes);
       files = await state.fs.readTree(`data/${m.id}`);
     } catch (err) {
-      alert(`Nem sikerült betölteni: ${m.name}\n${err.message || err}`);
+      alert(T('Nem sikerült betölteni: {0}\n{1}', appName(m), err.message || err));
       return;
     }
     const win = createWindow(app);
     win.vfs = new AppVfs(m.id, files);
     win.level = level;
+    win.settings = settings;
+    win.export = exportOk;
     startProcess(win, module, files);
     if (opts.openPath) deliverOpen(win, opts.openPath);
   }
@@ -411,16 +419,17 @@
     el.style.height = `${wh}px`;
     el.innerHTML = `
       <div class="titlebar"><span class="i"></span><span class="t"></span>
-        <button class="min" title="Kis méret">–</button>
-        <button class="close" title="Bezárás">×</button></div>
+        <button class="min" data-i18n-title="Kis méret">–</button>
+        <button class="close" data-i18n-title="Bezárás">×</button></div>
       <div class="body"><canvas tabindex="0"></canvas></div>`;
     el.querySelector('.i').append(iconNode(app, 'ico'));
-    el.querySelector('.t').textContent = m.name || m.id;
+    el.querySelector('.t').textContent = appName(m);
     document.body.append(el);
+    if (window.FluxI18n) window.FluxI18n.apply(el);
 
     const taskBtn = document.createElement('button');
     const taskLabel = document.createElement('span');
-    taskLabel.textContent = ` ${m.name || m.id}`;
+    taskLabel.textContent = ` ${appName(m)}`;
     taskBtn.append(iconNode(app, 'ico'), taskLabel);
     $('tasks').append(taskBtn);
 
@@ -753,10 +762,10 @@
     const proc = spawn();
     win.proc = proc;
     proc.onmessage = (e) => onMessage(win, e.data);
-    proc.onerror = (e) => { e.preventDefault?.(); crash(win, e.message || 'A Worker hibával leállt'); };
+    proc.onerror = (e) => { e.preventDefault?.(); crash(win, e.message || T('A Worker hibával leállt')); };
     measure(win);
     post(win, {
-      t: 'init', id: m.id, module, abi: m.abi, w: win.w, h: win.h, level: win.level,
+      t: 'init', id: m.id, module, abi: m.abi, w: win.w, h: win.h, level: win.level, settings: !!win.settings, export: !!win.export,
       data: [...files], system: [...state.system], grants: [...win.fileGrants],
       exts: [...new Set(state.apps.filter((a) => !a.error && a.manifest.exts).flatMap((a) => [...a.manifest.exts]))],
     });
@@ -795,6 +804,7 @@
         (m.level === 'warn' ? console.warn : console.log)(`[${id}]`, m.text);
         break;
       case 'title':
+        win.appTitle = true;
         win.el.querySelector('.t').textContent = m.text;
         win.taskLabel.textContent = ` ${m.text}`;
         break;
@@ -809,6 +819,9 @@
         else saveDialog(win, m.id, m.name, parseFilter(m.filter));
         break;
       case 'open_with': openWith(m.path); break;
+      case 'settings': if (win.settings) applySetting(m.key, m.value); break;
+      case 'export': if (win.export) exportFiles(win, m.paths); break;
+      case 'show': if (win.export) showInBrowser(win, m.mime, m.bytes, m.print); break;
       case 'closed': if (win.onClosed) win.onClosed(); break;
       case 'fail':
       case 'crash':
@@ -833,7 +846,7 @@
         console.warn(`[${win.app.manifest.id}] WebGL2 nem elérhető, szoftveres renderelés`, err);
       }
     } else if (!(info.modes & MODE_FB)) {
-      crash(win, 'Az app csak mesh módot ismer, de ez a host vagy böngésző nem tudja');
+      crash(win, T('Az app csak mesh módot ismer, de ez a host vagy böngésző nem tudja'));
       return;
     }
     if (mode === MODE_FB) win.ctx2d = win.canvas.getContext('2d');
@@ -853,13 +866,13 @@
     const d = document.createElement('div');
     d.className = 'crash';
     const detail = win.panic ? win.panic.replace(/^PANIC:\s*/, '') : (err && err.message ? err.message : err);
-    d.textContent = `Az app leállt.\n\n${detail}`;
+    d.textContent = T('Az app leállt.\n\n{0}', detail);
     win.body.append(d);
   }
 
   // --- Notifications (ABI v2 notify): toasts on the desktop -----------------
   const TOAST_MS = 12000;
-  function toast(win, title, body) {
+  function toast(win, title, body, link) {
     let box = $('toasts');
     if (!box) {
       box = document.createElement('div');
@@ -873,7 +886,7 @@
     head.append(iconNode(win.app, 'ico'), document.createTextNode(` ${win.app.manifest.name || win.app.manifest.id}`));
     const close = document.createElement('button');
     close.className = 'toast-x';
-    close.title = 'Bezárás';
+    close.title = T('Bezárás');
     close.textContent = '×';
     head.append(close);
     const h = document.createElement('div');
@@ -881,7 +894,15 @@
     h.textContent = title.slice(0, 200);
     const p = document.createElement('div');
     p.className = 'toast-body';
-    p.textContent = body.slice(0, 500);
+    if (link) {
+      const a = document.createElement('a');
+      a.href = link;
+      a.target = '_blank';
+      a.textContent = body.slice(0, 500);
+      p.append(a);
+    } else {
+      p.textContent = body.slice(0, 500);
+    }
     t.append(head, h, p);
     box.append(t);
     while (box.children.length > 5) box.firstChild.remove();
@@ -891,14 +912,156 @@
     setTimeout(remove, TOAST_MS);
   }
 
+  // --- files:export: downloads, opening and printing in the browser ---------
+  const SHOW_KEEP_MS = 10 * 60_000; // blob URLs live this long (the tab or print dialog has them by then)
+
+  /** Hands bytes to the browser as a download (it saves them to the computer). */
+  function download(name, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.style.display = 'none';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), SHOW_KEEP_MS);
+  }
+
+  /** One file as it is; a folder or several items in a zip (folders with their contents). */
+  function exportFiles(win, paths) {
+    later(async () => {
+      try {
+        if (!paths.every((p) => canRead(win, p))) throw new FsError(ST.DENIED);
+        const first = paths[0];
+        const st = await state.fs.stat(full(first));
+        if (paths.length === 1 && st.kind === 'file') {
+          download(baseName(first), new Blob([await state.fs.readFile(full(first))]));
+          return;
+        }
+        const entries = [];
+        for (const p of paths) {
+          const kind = (await state.fs.stat(full(p))).kind;
+          if (kind === 'file') {
+            entries.push([baseName(p), await state.fs.readFile(full(p))]);
+          } else {
+            for (const [rel, bytes] of await state.fs.readTree(full(p))) entries.push([`${baseName(p)}/${rel}`, bytes]);
+          }
+        }
+        const name = paths.length === 1 ? `${baseName(first)}.zip` : `FluxOS-${new Date().toISOString().slice(0, 10)}.zip`;
+        download(name, makeZip(entries));
+      } catch (err) {
+        console.warn(`[${win.app.manifest.id}] export failed`, err);
+        toast(win, T('A letöltés nem sikerült'), T('{0}: {1}', paths[0], err.message || err));
+      }
+    });
+  }
+
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /** A zip (stored, UTF-8 names) of [name, bytes] pairs, as a Blob. Up to 4 GB, 65 535 entries. */
+  function makeZip(entries) {
+    const now = new Date();
+    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    for (const [name, bytes] of entries) {
+      const nameBytes = enc.encode(name);
+      const crc = crc32(bytes);
+      const head = new DataView(new ArrayBuffer(30));
+      head.setUint32(0, 0x04034b50, true);
+      head.setUint16(4, 20, true);
+      head.setUint16(6, 0x0800, true); // UTF-8 names
+      head.setUint16(8, 0, true); // stored
+      head.setUint16(10, time, true);
+      head.setUint16(12, date, true);
+      head.setUint32(14, crc, true);
+      head.setUint32(18, bytes.length, true);
+      head.setUint32(22, bytes.length, true);
+      head.setUint16(26, nameBytes.length, true);
+      parts.push(head.buffer, nameBytes, bytes);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true);
+      c.setUint16(4, 20, true);
+      c.setUint16(6, 20, true);
+      c.setUint16(8, 0x0800, true);
+      c.setUint16(10, 0, true);
+      c.setUint16(12, time, true);
+      c.setUint16(14, date, true);
+      c.setUint32(16, crc, true);
+      c.setUint32(20, bytes.length, true);
+      c.setUint32(24, bytes.length, true);
+      c.setUint16(28, nameBytes.length, true);
+      c.setUint32(42, offset, true);
+      central.push(c.buffer, nameBytes);
+      offset += 30 + nameBytes.length + bytes.length;
+    }
+    const size = central.reduce((n, b) => n + b.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, entries.length, true);
+    end.setUint16(10, entries.length, true);
+    end.setUint32(12, size, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+  }
+
+  /** Opens bytes in a new browser tab, or straight in the print dialog. */
+  function showInBrowser(win, mime, bytes, print) {
+    const type = mime === 'text/plain' ? 'text/plain;charset=utf-8' : mime;
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    setTimeout(() => URL.revokeObjectURL(url), SHOW_KEEP_MS);
+    if (print) {
+      const frame = document.createElement('iframe');
+      frame.className = 'print-frame';
+      frame.src = url;
+      frame.addEventListener('load', () => {
+        try {
+          frame.contentWindow.focus();
+          frame.contentWindow.print();
+        } catch (err) {
+          console.warn('[fluxos] print failed, opening in a tab', err);
+          openTab(win, url);
+        }
+      });
+      document.body.append(frame);
+      setTimeout(() => frame.remove(), SHOW_KEEP_MS);
+      return;
+    }
+    openTab(win, url);
+  }
+
+  /** A new tab; when the browser blocks it, a notice with a link (clicking it is allowed). */
+  function openTab(win, url) {
+    if (window.open(url, '_blank')) return;
+    toast(win, T('A böngésző letiltotta az új lapot'), T('Kattints ide a megnyitáshoz.'), url);
+  }
+
   // --- Watchdog: a visible window that does not answer a frame request ------
   function showHang(win) {
     if (win.hangEl) return;
     const d = document.createElement('div');
     d.className = 'crash hang';
     const name = win.app.manifest.name || win.app.manifest.id;
-    d.innerHTML = '<p></p><div class="hang-btns"><button class="wait">Várok</button><button class="kill">Bezárás</button></div>';
-    d.querySelector('p').textContent = `A(z) „${name}” nem válaszol.`;
+    d.innerHTML = '<p></p><div class="hang-btns"><button class="wait"></button><button class="kill"></button></div>';
+    d.querySelector('.wait').textContent = T('Várok');
+    d.querySelector('.kill').textContent = T('Bezárás');
+    d.querySelector('p').textContent = T('A(z) „{0}” nem válaszol.', name);
     d.querySelector('.wait').addEventListener('click', () => { hideHang(win); win.sentAt = performance.now(); });
     d.querySelector('.kill').addEventListener('click', () => closeWin(win, true));
     win.body.append(d);
@@ -928,6 +1091,9 @@
   const ST = { OK: 0, NOT_FOUND: -1, INVALID: -2, DENIED: -3, EXISTS: -4, IO: -5, CANCELLED: -6, READ_ONLY: -7 };
   const OP = { READ: 1, WRITE: 2, LIST: 3, STAT: 4, MKDIR: 5, MOVE: 6, COPY: 7, TRASH: 8, EMPTY_TRASH: 9, IMPORT: 10 };
   const LEVELS = ['files:read', 'files:write', 'files:manage']; // index + 1 = level
+  const PERM_SETTINGS = 'system:settings';
+  const PERM_EXPORT = 'files:export';
+  const EV_SETTINGS_CHANGED = 12;
   const TRASH_DIR = '.lomtar';
   const EV_FILES_DONE = 9;
   const EV_FILES_CHANGED = 10;
@@ -939,11 +1105,12 @@
   const later = (fn) => { Promise.resolve().then(fn).catch((e) => console.error('[fluxos]', e)); };
 
   function permissionLevel(perms) {
-    if (!Array.isArray(perms)) throw new Error('a permissions lista kell legyen');
+    if (!Array.isArray(perms)) throw new Error(T('a permissions lista kell legyen'));
     let lvl = 0;
     for (const p of perms) {
+      if (p === PERM_SETTINGS || p === PERM_EXPORT) continue;
       const i = LEVELS.indexOf(p);
-      if (i < 0) throw new Error(`ismeretlen engedély: ${p}`);
+      if (i < 0) throw new Error(T('ismeretlen engedély: {0}', p));
       lvl = Math.max(lvl, i + 1);
     }
     return lvl;
@@ -955,26 +1122,60 @@
     return out;
   }
 
-  const LEVEL_TEXT = ['', 'a dokumentumaid olvasását', 'a dokumentumaid olvasását és módosítását',
-    'a dokumentumaid kezelését (áthelyezést a lomtárba is)'];
+  const LEVEL_TEXT = ['', 'A(z) „{0}” app a dokumentumaid olvasását kéri a files/ mappában.',
+    'A(z) „{0}” app a dokumentumaid olvasását és módosítását kéri a files/ mappában.',
+    'A(z) „{0}” app a dokumentumaid kezelését (áthelyezést a lomtárba is) kéri a files/ mappában.'];
 
-  /** Asks for missing permissions before launch; returns the granted level. */
+  /** Asks for missing permissions before launch; returns { level, settings, exportOk }. */
   async function resolvePermissions(app) {
+    const level = await resolveLevel(app);
     const m = app.manifest;
-    const stored = permissionLevel(state.grants.apps[m.id] || []);
-    if (m.level <= stored) return m.level;
+    const settings = m.settings && await resolveExtra(m, PERM_SETTINGS,
+      T('A(z) „{0}” app a FluxOS beállításainak (nyelv, felület mérete) módosítását kéri.', appName(m)));
+    const exportOk = m.export && await resolveExtra(m, PERM_EXPORT,
+      T('A(z) „{0}” app fájlokat szeretne kiadni a gépre: letöltésként, vagy megnyitva és nyomtatva a böngészőben.', appName(m)));
+    return { level, settings: !!settings, exportOk: !!exportOk };
+  }
+
+  /** A permission beyond the files: level (asked once, remembered on "Engedélyezem"). */
+  async function resolveExtra(m, perm, message) {
+    const stored = state.grants.apps[m.id] || [];
+    if (stored.includes(perm)) return true;
     const answer = await window.FluxDialogs.confirm({
-      title: `${m.name || m.id} — engedély`,
-      message: `A(z) „${m.name || m.id}” app ${LEVEL_TEXT[m.level]} kéri a files/ mappában.`,
+      title: T('{0} — engedély', appName(m)),
+      message,
       buttons: [
-        { label: 'Nem', value: 'no' },
-        { label: 'Csak most', value: 'once' },
-        { label: 'Engedélyezem', value: 'always', primary: true },
+        { label: T('Nem'), value: 'no' },
+        { label: T('Csak most'), value: 'once' },
+        { label: T('Engedélyezem'), value: 'always', primary: true },
       ],
       cancelValue: 'no',
     });
     if (answer === 'always') {
-      state.grants.apps[m.id] = [LEVELS[m.level - 1]];
+      state.grants.apps[m.id] = [...new Set([...(state.grants.apps[m.id] || []), perm])];
+      await saveGrants();
+    }
+    return answer !== 'no';
+  }
+
+  /** The files: level: asks if the app wants more than it was given. */
+  async function resolveLevel(app) {
+    const m = app.manifest;
+    const stored = permissionLevel(state.grants.apps[m.id] || []);
+    if (m.level <= stored) return m.level;
+    const answer = await window.FluxDialogs.confirm({
+      title: T('{0} — engedély', appName(m)),
+      message: T(LEVEL_TEXT[m.level], appName(m)),
+      buttons: [
+        { label: T('Nem'), value: 'no' },
+        { label: T('Csak most'), value: 'once' },
+        { label: T('Engedélyezem'), value: 'always', primary: true },
+      ],
+      cancelValue: 'no',
+    });
+    if (answer === 'always') {
+      const extra = (state.grants.apps[m.id] || []).filter((p) => !LEVELS.includes(p));
+      state.grants.apps[m.id] = [LEVELS[m.level - 1], ...extra];
       await saveGrants();
       return m.level;
     }
@@ -988,6 +1189,37 @@
     } catch (e) {
       console.error('[fluxos] grants.json write failed', e);
     }
+  }
+
+  // --- System settings (system/settings.json) --------------------------------
+  /** The settings the host accepts (the worker checks the same). */
+  function validSetting(key, value) {
+    if (key === 'lang') return ['hu', 'en', 'de', 'fr'].includes(value);
+    if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
+    return false;
+  }
+
+  /** Stores a setting, tells every app (SETTINGS_CHANGED) and the host's own UI. */
+  async function applySetting(key, value) {
+    if (!validSetting(key, value)) return;
+    state.settings = { ...state.settings, [key]: value };
+    const bytes = enc.encode(JSON.stringify(state.settings, null, 2) + '\n');
+    state.system.set('settings.json', bytes);
+    for (const w of state.windows) {
+      if (w.alive) post(w, { t: 'settings_changed', bytes });
+    }
+    onSettingsChanged();
+    if (!state.fs.writable) return; // read-only folder: for this session only
+    try {
+      await state.fs.writeFile('system/settings.json', bytes);
+    } catch (e) {
+      console.error('[fluxos] settings.json write failed', e);
+    }
+  }
+
+  /** The host's own reaction to new settings (its UI language). */
+  function onSettingsChanged() {
+    if (window.FluxI18n) window.FluxI18n.setLang(state.settings.lang || 'hu');
   }
 
   /** Path in the shared space (relative to files/); '' (the root) only if allowed. */
@@ -1190,9 +1422,9 @@
     if (!items.length) return new Uint8Array();
     const name = win.app.manifest.name || win.app.manifest.id;
     const answer = await window.FluxDialogs.confirm({
-      title: 'Lomtár ürítése',
-      message: `A(z) „${name}” app a lomtár végleges ürítését kéri (${items.length} elem). Ez nem vonható vissza.`,
-      buttons: [{ label: 'Mégse', value: 'no' }, { label: 'Végleges törlés', value: 'yes', primary: true }],
+      title: T('Lomtár ürítése'),
+      message: T('A(z) „{0}” app a lomtár végleges ürítését kéri ({1} elem). Ez nem vonható vissza.', name, items.length),
+      buttons: [{ label: T('Mégse'), value: 'no' }, { label: T('Végleges törlés'), value: 'yes', primary: true }],
       cancelValue: 'no',
     });
     if (answer !== 'yes') throw new FsError(ST.CANCELLED);
@@ -1226,7 +1458,7 @@
       list: dialogList,
       exists,
       mkdir: async (p) => {
-        if (!state.fs.writable) throw new Error('csak olvasható mód');
+        if (!state.fs.writable) throw new Error(T('csak olvasható mód'));
         await state.fs.mkdir(full(p));
         notifyFilesChanged();
       },
@@ -1238,7 +1470,7 @@
   /** The user's choice is the permission: chosen files become accessible to this window. */
   function openDialog(win, id, filter, multi) {
     later(async () => {
-      const paths = await window.FluxDialogs.pickFile(dialogOptions(win, { title: 'Megnyitás', mode: 'open', filter, multi }));
+      const paths = await window.FluxDialogs.pickFile(dialogOptions(win, { title: T('Megnyitás'), mode: 'open', filter, multi }));
       if (!win.alive) return;
       if (!paths) { done(win, id, ST.CANCELLED); return; }
       for (const p of paths) win.fileGrants.add(p);
@@ -1249,7 +1481,7 @@
 
   function saveDialog(win, id, suggested, filter) {
     later(async () => {
-      const paths = await window.FluxDialogs.pickFile(dialogOptions(win, { title: 'Mentés', mode: 'save', filter, suggested }));
+      const paths = await window.FluxDialogs.pickFile(dialogOptions(win, { title: T('Mentés'), mode: 'save', filter, suggested }));
       if (!win.alive) return;
       if (!paths) { done(win, id, ST.CANCELLED); return; }
       win.fileGrants.add(paths[0]);
@@ -1273,9 +1505,9 @@
     if (!app && handlers.length === 1) app = handlers[0];
     if (!app) {
       const r = await window.FluxDialogs.chooseApp({
-        title: `Megnyitás ezzel: ${baseName(p)}`,
-        apps: handlers.map((a) => ({ id: a.manifest.id, name: a.manifest.name || a.manifest.id, icon: () => iconNode(a) })),
-        rememberLabel: `Mindig ezzel nyissa meg a .${ext} fájlokat`,
+        title: T('Megnyitás ezzel: {0}', baseName(p)),
+        apps: handlers.map((a) => ({ id: a.manifest.id, name: appName(a.manifest), icon: () => iconNode(a) })),
+        rememberLabel: T('Mindig ezzel nyissa meg a .{0} fájlokat', ext),
       });
       if (!r) return;
       app = handlers.find((a) => a.manifest.id === r.id);
@@ -1306,6 +1538,7 @@
   async function loadSystem() {
     state.system = new Map();
     state.grants = { apps: {}, associations: {} };
+    state.settings = {};
     let tree;
     try { tree = await state.fs.readTree('system'); } catch { tree = new Map(); }
     for (const [p, bytes] of tree) {
@@ -1318,8 +1551,17 @@
         }
       } else {
         state.system.set(p, bytes);
+        if (p === 'settings.json') {
+          try {
+            const s = JSON.parse(dec.decode(bytes));
+            state.settings = Object.fromEntries(Object.entries(s).filter(([k, v]) => validSetting(k, v)));
+          } catch (e) {
+            console.warn('[fluxos] system/settings.json is not valid JSON; ignoring it', e);
+          }
+        }
       }
     }
+    onSettingsChanged();
   }
 
   // ---------------------------------------------------------------------------
@@ -1350,7 +1592,7 @@
 
   function clock() {
     const d = new Date();
-    $('clock').textContent = d.toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    $('clock').textContent = d.toLocaleString(window.FluxI18n ? window.FluxI18n.locale : 'hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
   // ---------------------------------------------------------------------------
@@ -1402,7 +1644,7 @@
     const note = $('mount-note');
     if (!('showDirectoryPicker' in window)) {
       $('btn-open').hidden = true;
-      note.textContent = 'Ez a böngésző nem tud mappát írásra megnyitni, ezért csak olvasható módban fut (a változások nem mentődnek). Írható módhoz Chrome vagy Edge kell.';
+      note.textContent = T('Ez a böngésző nem tud mappát írásra megnyitni, ezért csak olvasható módban fut (a változások nem mentődnek). Írható módhoz Chrome vagy Edge kell.');
     }
 
     $('btn-open').addEventListener('click', async () => {
@@ -1410,7 +1652,7 @@
         const h = await window.showDirectoryPicker({ id: 'fluxos', mode: 'readwrite' });
         await mountHandle(h);
       } catch (err) {
-        if (err.name !== 'AbortError') note.textContent = `Hiba: ${err.message}`;
+        if (err.name !== 'AbortError') note.textContent = T('Hiba: {0}', err.message);
       }
     });
 
@@ -1421,14 +1663,14 @@
     const saved = await idb.get('root').catch(() => undefined);
     if (saved && saved.queryPermission) {
       const resume = $('btn-resume');
-      resume.textContent = `Folytatás: ${saved.name}`;
+      resume.textContent = T('Folytatás: {0}', saved.name);
       resume.hidden = false;
       resume.addEventListener('click', async () => {
         const opts = { mode: 'readwrite' };
         let perm = await saved.queryPermission(opts);
         if (perm !== 'granted') perm = await saved.requestPermission(opts);
         if (perm === 'granted') await mountHandle(saved, false);
-        else note.textContent = 'Nincs engedély a mappához. Nyisd meg újra.';
+        else note.textContent = T('Nincs engedély a mappához. Nyisd meg újra.');
       });
     }
   }
@@ -1460,5 +1702,18 @@
   initMount();
   clock();
   setInterval(clock, 10_000);
+  // A new interface language: redraw what the host wrote itself.
+  if (window.FluxI18n) {
+    window.FluxI18n.onChange(() => {
+      if (state.fs) renderDesktop();
+      updateSync();
+      clock();
+      for (const w of state.windows) {
+        if (w.appTitle) continue; // the app set its own title
+        w.el.querySelector('.t').textContent = appName(w.app.manifest);
+        w.taskLabel.textContent = ` ${appName(w.app.manifest)}`;
+      }
+    });
+  }
   requestAnimationFrame(tick);
 })();

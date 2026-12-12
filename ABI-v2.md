@@ -27,6 +27,7 @@ FluxOS/
 ├── index.html, gl.js, host.js, host.css
 ├── system/            rendszerfájlok (csak olvasható az appoknak)
 │   ├── fonts/         közös betűkészletek (.ttf, .otf)
+│   ├── settings.json  rendszerbeállítások: nyelv, felület mérete (a host írja, lásd 9.)
 │   └── grants.json    a felhasználó által megadott engedélyek (a host írja)
 ├── apps/<id>/         appok
 ├── data/<id>/         az appok saját adatai (v1 szerint, szinkron)
@@ -51,10 +52,17 @@ FluxOS/
 ```
 
 - `icon`: emoji vagy egy fájl az app mappájában (`.svg`/`.png`).
+- `names` (opcionális): az app neve a többi felületi nyelven, pl.
+  `{"en": "Spreadsheet", "de": "Tabelle", "fr": "Tableur"}`; a host az asztalon,
+  a tálcán és az ablak címében ezt mutatja (ha az app maga nem állít címet).
 - `permissions` (mind opcionális, egymásra épülnek):
   - `files:read`: olvasás, listázás, adatlekérés a teljes `files/` alatt;
   - `files:write`: emellett írás, mappa létrehozása, áthelyezés, másolás;
-  - `files:manage`: emellett lomtárba helyezés, a lomtár ürítése, és a `.lomtar/` látható.
+  - `files:manage`: emellett lomtárba helyezés, a lomtár ürítése, és a `.lomtar/` látható;
+  - `system:settings`: a rendszerbeállítások módosítása (`settings_set`, lásd 9.); a
+    Beállítások app kéri. Külön kérdezi a host, és külön kerül a `grants.json`-ba.
+  - `files:export`: fájlok kiadása a gépre: letöltés, megnyitás és nyomtatás a
+    böngészőben (`file_export`, `browser_show`, lásd 10.). Ezt is külön kérdezi a host.
 - `handles`: milyen kiterjesztésű fájlokat tud megnyitni az app.
   Ha több app is ugyanazt kezeli, a felhasználó választ, és a host megjegyzi.
 
@@ -156,6 +164,39 @@ ilyenkor az egui beépített fontjait használja (+0,67 MB).
 | 9 | FILES_DONE | kérés azonosító | státusz | eredmény hossza |
 | 10 | FILES_CHANGED | – | – | – |
 | 11 | DROP | behúzás azonosító | elemek száma (fájlok és mappák, minden szinten) | – |
+| 12 | SETTINGS_CHANGED | – | – | – |
+
+## 9. Rendszerbeállítások
+
+A `system/settings.json` egy lapos JSON-objektum, pl. `{"lang": "en", "zoom": 1.25}`.
+Az appok a többi rendszerfájlhoz hasonlóan `system_read`-del olvassák; ha hiányzik,
+minden alapértéken van (magyar, 100%).
+
+| Kulcs | Érték | Alap |
+|---|---|---|
+| `lang` | a felület nyelve: `"hu"`, `"en"`, `"de"`, `"fr"` | `"hu"` |
+| `zoom` | a felület mérete, 0,75–2,0 | 1,0 |
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `settings_set` | `(key_ptr, key_len, value_ptr, value_len) -> i32` | egy beállítás módosítása; az érték JSON (`"en"`, `1.25`). `0` OK, `-2` INVALID (ismeretlen kulcs vagy rossz érték), `-3` DENIED (nincs `system:settings`) |
+
+A host ellenőrzi az értéket, beírja a fájlt (csak olvasható mappánál csak a
+munkamenetre), frissíti minden futó app `system/` másolatát, és mindegyiknek
+`fx_event(12 SETTINGS_CHANGED, 0, 0, 0)` eseményt küld. Az egui-SDK erre
+újraolvassa a nyelvet és a nagyítást; az app a `settings_changed` metódusban
+reagálhat. A host a saját felületét is átváltja (`host/i18n.js`).
+
+## 10. Kiadás a gépre (`files:export`)
+
+Az appok csak a meghajtón dolgoznak; ami a meghajtón kívülre kerül, azt a host
+végzi. Mindkét hívás azonnal visszatér, a munka utána fut; ha a host közben
+hibát talál, értesítést mutat.
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `file_export` | `(paths_ptr, paths_len) -> i32` | a files/ elemei a böngésző letöltéseként a gépre; az utak soronként. Egy fájl úgy, ahogy van; egy mappa `<név>.zip`, több elem `FluxOS-<dátum>.zip` (tömörítés nélkül, UTF-8 nevek, legfeljebb 4 GB). `0` OK, `-2` INVALID (rossz út), `-3` DENIED (nincs `files:export`, vagy nincs olvasási jog az elemhez) |
+| `browser_show` | `(bytes_ptr, bytes_len, mime_ptr, mime_len, print) -> i32` | a tartalom új böngészőlapon; `print` = 1 esetén egy rejtett keretben a böngésző nyomtatási ablaka nyílik meg. Típus: `application/pdf`, `image/png`, `image/jpeg`, `text/plain` (UTF-8); legfeljebb 64 MB. Ha a böngésző letiltja az új lapot, a host értesítést mutat egy linkkel. `0` OK, `-2` INVALID, `-3` DENIED |
 
 ## Kis méretű ablakok
 

@@ -10,6 +10,7 @@
 //! - `remind`: minutes before the start (all-day events: before 08:00)
 //! - `uid`: stable id (for .ics round trips)
 
+use fluxos_egui::{t, tf};
 use fluxos_egui::data;
 use fluxos_egui::time::{days_in_month, Date};
 
@@ -292,7 +293,7 @@ impl Store {
     fn save(&mut self) {
         self.error = data::write(FILE, serialize_events(&self.events).as_bytes())
             .err()
-            .map(|e| format!("Mentési hiba: {e:?}"));
+            .map(|e| tf("Mentési hiba: {0}", &[&format!("{e:?}")]));
     }
 
     /// Adds an entry ("8:30 Fogorvos") on a day; false if the entry is empty.
@@ -387,10 +388,10 @@ impl Store {
                 if fire > from && fire <= to && e.occurs_on(d) {
                     let when = match e.time_label() {
                         Some(t) => t,
-                        None => "egész nap".into(),
+                        None => t("egész nap").into(),
                     };
-                    let rel = if before == 0 { String::new() } else { format!(" ({} múlva)", minutes_text(before)) };
-                    out.push(Due { uid: e.uid.clone(), day: d, title: e.text.clone(), body: format!("{} {when}{rel}", d.iso()) });
+                    let rel = if before == 0 { String::new() } else { tf(" ({0} múlva)", &[&minutes_text(before)]) };
+                    out.push(Due { uid: e.uid.clone(), day: d, title: e.text.clone(), body: format!("{} {when}{rel}", fluxos_egui::locale::date_numeric(fluxos_egui::i18n::lang(), d)) });
                 }
                 d = d.add_days(1);
             }
@@ -402,9 +403,9 @@ impl Store {
 /// "15 perc", "1 óra", "1 nap" …
 pub fn minutes_text(m: u32) -> String {
     match m {
-        m if m % 1440 == 0 => format!("{} nap", m / 1440),
-        m if m % 60 == 0 => format!("{} óra", m / 60),
-        m => format!("{m} perc"),
+        m if m % 1440 == 0 => tf("{0} nap", &[&(m / 1440)]),
+        m if m % 60 == 0 => tf("{0} óra", &[&(m / 60)]),
+        m => tf("{0} perc", &[&m]),
     }
 }
 

@@ -2,6 +2,7 @@
 //! digraphs and trigraph (cs, dz, dzs, gy, ly, ny, sz, ty, zs) count as one
 //! letter, and accents (á, é, í, ó, ő, ú, ű) only break ties.
 
+use fluxos_egui::i18n::Lang;
 use std::cmp::Ordering;
 
 const LETTERS: [&str; 37] = [
@@ -56,9 +57,86 @@ pub fn compare(a: &str, b: &str) -> Ordering {
     pa.cmp(&pb).then_with(|| sa.cmp(&sb)).then_with(|| a.cmp(b))
 }
 
+/// Compares in the alphabetical order of an interface language: Hungarian as
+/// above; English, German and French by the base letters, with accents only
+/// breaking ties (é sorts with e, ä with a, ß as ss, æ/œ as ae/oe).
+pub fn compare_in(lang: Lang, a: &str, b: &str) -> Ordering {
+    if lang == Lang::Hu {
+        return compare(a, b);
+    }
+    let (pa, sa) = latin_weights(a);
+    let (pb, sb) = latin_weights(b);
+    pa.cmp(&pb).then_with(|| sa.cmp(&sb)).then_with(|| a.cmp(b))
+}
+
+/// The base letters of an accented Latin letter, and whether it had an accent.
+fn fold(c: char) -> (&'static str, u32) {
+    let base = match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
+        'ç' | 'ć' | 'č' => "c",
+        'ď' => "d",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => "e",
+        'ì' | 'í' | 'î' | 'ï' | 'ī' => "i",
+        'ł' | 'ľ' | 'ĺ' => "l",
+        'ñ' | 'ń' | 'ň' => "n",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => "o",
+        'ŕ' | 'ř' => "r",
+        'ś' | 'š' | 'ş' => "s",
+        'ť' | 'ţ' => "t",
+        'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => "u",
+        'ý' | 'ÿ' => "y",
+        'ź' | 'ż' | 'ž' => "z",
+        'ß' => return ("ss", 1),
+        'æ' => return ("ae", 1),
+        'œ' => return ("oe", 1),
+        _ => return ("", 0),
+    };
+    (base, 1)
+}
+
+fn latin_weights(s: &str) -> (Vec<u32>, Vec<u32>) {
+    let lower = s.to_lowercase();
+    let mut prim = Vec::new();
+    let mut sec = Vec::new();
+    let mut push = |c: char, accent: u32| {
+        let p = if c.is_ascii_lowercase() {
+            1000 + c as u32
+        } else if c.is_whitespace() {
+            0
+        } else if c.is_ascii_digit() {
+            100 + c as u32
+        } else if c.is_alphabetic() {
+            2000 + c as u32
+        } else {
+            1 + (c as u32).min(98)
+        };
+        prim.push(p);
+        sec.push(accent);
+    };
+    for c in lower.chars() {
+        match fold(c) {
+            ("", _) => push(c, 0),
+            (base, accent) => base.chars().for_each(|b| push(b, accent)),
+        }
+    }
+    (prim, sec)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_languages_fold_accents() {
+        let mut v = vec!["Zoë", "Ärger", "Bär", "Abend", "élan", "Eva", "Straße", "Strasse", "zebra"];
+        v.sort_by(|a, b| compare_in(Lang::De, a, b));
+        assert_eq!(v, ["Abend", "Ärger", "Bär", "élan", "Eva", "Strasse", "Straße", "zebra", "Zoë"]);
+        let mut h = vec!["Ödön", "Oszkár", "Zoltán"];
+        h.sort_by(|a, b| compare_in(Lang::En, a, b));
+        assert_eq!(h, ["Ödön", "Oszkár", "Zoltán"], "ö sorts with o outside Hungarian");
+        h.sort_by(|a, b| compare_in(Lang::Hu, a, b));
+        assert_eq!(h, ["Oszkár", "Ödön", "Zoltán"]);
+    }
 
     fn sorted(words: &[&str]) -> Vec<String> {
         let mut v: Vec<String> = words.iter().map(|s| s.to_string()).collect();

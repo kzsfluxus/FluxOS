@@ -12,6 +12,7 @@ embedded-fonts = ["egui/default_fonts"]
 [dependencies]
 fluxos-sdk = { path = "../sdk", features = ["abi-v2"] }
 egui = { version = "0.38", default-features = false }
+fluxos-pdf = { path = "../pdf" }
 
 [lints]
 workspace = true

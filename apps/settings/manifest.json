@@ -1,0 +1,11 @@
+{
+  "id": "settings",
+  "name": "Beállítások",
+  "names": { "en": "Settings", "de": "Einstellungen", "fr": "Paramètres" },
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 640, "height": 460 },
+  "permissions": ["system:settings"]
+}

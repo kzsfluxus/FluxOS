@@ -1,0 +1,167 @@
+// FluxOS host — the host's own texts in the interface languages.
+// The Hungarian text is the key; a missing translation shows the Hungarian.
+// German uses "Sie" and French "vous", as usual for public software.
+// Classic script: sets window.FluxI18n.
+'use strict';
+(() => {
+  const LANGS = ['hu', 'en', 'de', 'fr'];
+  const LOCALES = { hu: 'hu-HU', en: 'en-GB', de: 'de-DE', fr: 'fr-FR' };
+
+  // [hu, en, de, fr]
+  const TEXTS = [
+    ['A(z) „{0}” app fájlokat szeretne kiadni a gépre: letöltésként, vagy megnyitva és nyomtatva a böngészőben.',
+      'The app “{0}” would like to pass files to the computer: as downloads, or opened and printed in the browser.',
+      'Die App „{0}“ möchte Dateien an den Computer übergeben: als Download oder im Browser geöffnet und gedruckt.',
+      'L’application « {0} » souhaite transmettre des fichiers à l’ordinateur : en téléchargement, ou ouverts et imprimés dans le navigateur.'],
+    ['A letöltés nem sikerült', 'The download failed', 'Der Download ist fehlgeschlagen', 'Le téléchargement a échoué'],
+    ['{0}: {1}', '{0}: {1}', '{0}: {1}', '{0} : {1}'],
+    ['A böngésző letiltotta az új lapot', 'The browser blocked the new tab', 'Der Browser hat den neuen Tab blockiert', 'Le navigateur a bloqué le nouvel onglet'],
+    ['Kattints ide a megnyitáshoz.', 'Click here to open it.', 'Klicken Sie hier, um ihn zu öffnen.', 'Cliquez ici pour l’ouvrir.'],
+    ['Csak olvasható', 'Read-only', 'Schreibgeschützt', 'Lecture seule'],
+    ['A változtatások nem kerülnek lemezre.', 'Changes are not saved to disk.', 'Änderungen werden nicht gespeichert.', 'Les modifications ne sont pas enregistrées.'],
+    ['Mentés…', 'Saving…', 'Speichern…', 'Enregistrement…'],
+    ['Mentve', 'Saved', 'Gespeichert', 'Enregistré'],
+    ['Hibás app: {0}', 'Faulty app: {0}', 'Fehlerhafte App: {0}', 'Application défectueuse : {0}'],
+    ['Nincs app az apps/ mappában.', 'There are no apps in the apps/ folder.', 'Im Ordner apps/ gibt es keine Apps.', 'Aucune application dans le dossier apps/.'],
+    ['Ez az app nem indítható:\n{0}', 'This app cannot be started:\n{0}', 'Diese App kann nicht gestartet werden:\n{0}', 'Cette application ne peut pas être lancée :\n{0}'],
+    ['Nem sikerült betölteni: {0}\n{1}', 'Could not load: {0}\n{1}', 'Konnte nicht geladen werden: {0}\n{1}', 'Chargement impossible : {0}\n{1}'],
+    ['Kis méret', 'Minimise', 'Minimieren', 'Réduire'],
+    ['Bezárás', 'Close', 'Schließen', 'Fermer'],
+    ['A Worker hibával leállt', 'The worker stopped with an error', 'Der Worker wurde mit einem Fehler beendet', 'Le worker s’est arrêté sur une erreur'],
+    ['Az app csak mesh módot ismer, de ez a host vagy böngésző nem tudja', 'The app only supports mesh mode, which this host or browser cannot provide', 'Die App unterstützt nur den Mesh-Modus, den dieser Host oder Browser nicht bietet', 'L’application ne prend en charge que le mode mesh, que cet hôte ou ce navigateur ne permet pas'],
+    ['Az app leállt.\n\n{0}', 'The app has stopped.\n\n{0}', 'Die App wurde beendet.\n\n{0}', 'L’application s’est arrêtée.\n\n{0}'],
+    ['Várok', 'Wait', 'Warten', 'Attendre'],
+    ['A(z) „{0}” nem válaszol.', '“{0}” is not responding.', '„{0}“ reagiert nicht.', '« {0} » ne répond pas.'],
+    ['{0} — engedély', '{0} — permission', '{0} — Berechtigung', '{0} — autorisation'],
+    ['A(z) „{0}” app a FluxOS beállításainak (nyelv, felület mérete) módosítását kéri.',
+      'The app “{0}” wants to change the FluxOS settings (language, interface size).',
+      'Die App „{0}“ möchte die FluxOS-Einstellungen (Sprache, Größe der Oberfläche) ändern.',
+      'L’application « {0} » souhaite modifier les réglages de FluxOS (langue, taille de l’interface).'],
+    ['A(z) „{0}” app a dokumentumaid olvasását kéri a files/ mappában.',
+      'The app “{0}” wants to read your documents in the files/ folder.',
+      'Die App „{0}“ möchte Ihre Dokumente im Ordner files/ lesen.',
+      'L’application « {0} » souhaite lire vos documents dans le dossier files/.'],
+    ['A(z) „{0}” app a dokumentumaid olvasását és módosítását kéri a files/ mappában.',
+      'The app “{0}” wants to read and change your documents in the files/ folder.',
+      'Die App „{0}“ möchte Ihre Dokumente im Ordner files/ lesen und ändern.',
+      'L’application « {0} » souhaite lire et modifier vos documents dans le dossier files/.'],
+    ['A(z) „{0}” app a dokumentumaid kezelését (áthelyezést a lomtárba is) kéri a files/ mappában.',
+      'The app “{0}” wants to manage your documents in the files/ folder (including moving them to the bin).',
+      'Die App „{0}“ möchte Ihre Dokumente im Ordner files/ verwalten (auch in den Papierkorb verschieben).',
+      'L’application « {0} » souhaite gérer vos documents dans le dossier files/ (y compris les mettre à la corbeille).'],
+    ['Nem', 'No', 'Nein', 'Non'],
+    ['Csak most', 'Just this time', 'Nur dieses Mal', 'Juste cette fois'],
+    ['Engedélyezem', 'Allow', 'Erlauben', 'Autoriser'],
+    ['Lomtár ürítése', 'Empty bin', 'Papierkorb leeren', 'Vider la corbeille'],
+    ['A(z) „{0}” app a lomtár végleges ürítését kéri ({1} elem). Ez nem vonható vissza.',
+      'The app “{0}” wants to empty the bin permanently ({1} items). This cannot be undone.',
+      'Die App „{0}“ möchte den Papierkorb endgültig leeren ({1} Elemente). Dies kann nicht rückgängig gemacht werden.',
+      'L’application « {0} » souhaite vider définitivement la corbeille ({1} éléments). Cette action est irréversible.'],
+    ['Mégse', 'Cancel', 'Abbrechen', 'Annuler'],
+    ['Végleges törlés', 'Delete permanently', 'Endgültig löschen', 'Supprimer définitivement'],
+    ['Megnyitás', 'Open', 'Öffnen', 'Ouvrir'],
+    ['Mentés', 'Save', 'Speichern', 'Enregistrer'],
+    ['Megnyitás ezzel: {0}', 'Open with: {0}', 'Öffnen mit: {0}', 'Ouvrir avec : {0}'],
+    ['Mindig ezzel nyissa meg a .{0} fájlokat', 'Always open .{0} files with this app', '.{0}-Dateien immer mit dieser App öffnen', 'Toujours ouvrir les fichiers .{0} avec cette application'],
+    ['Ez a böngésző nem tud mappát írásra megnyitni, ezért csak olvasható módban fut (a változások nem mentődnek). Írható módhoz Chrome vagy Edge kell.',
+      'This browser cannot open a folder for writing, so FluxOS runs read-only (changes are not saved). Use Chrome or Edge for write access.',
+      'Dieser Browser kann keinen Ordner zum Schreiben öffnen, daher läuft FluxOS schreibgeschützt (Änderungen werden nicht gespeichert). Für Schreibzugriff ist Chrome oder Edge nötig.',
+      'Ce navigateur ne peut pas ouvrir un dossier en écriture : FluxOS fonctionne donc en lecture seule (les modifications ne sont pas enregistrées). Pour l’écriture, utilisez Chrome ou Edge.'],
+    ['Hiba: {0}', 'Error: {0}', 'Fehler: {0}', 'Erreur : {0}'],
+    ['Folytatás: {0}', 'Continue: {0}', 'Fortfahren: {0}', 'Reprendre : {0}'],
+    ['Nincs engedély a mappához. Nyisd meg újra.', 'No permission for the folder. Please open it again.', 'Keine Berechtigung für den Ordner. Bitte öffnen Sie ihn erneut.', 'Pas d’autorisation pour le dossier. Veuillez le rouvrir.'],
+    ['Válaszd ki a FluxOS mappát (amelyikben ez az {0} van).', 'Choose the FluxOS folder (the one containing this {0}).', 'Wählen Sie den FluxOS-Ordner (den, der diese {0} enthält).', 'Choisissez le dossier FluxOS (celui qui contient ce fichier {0}).'],
+    ['Mappa megnyitása', 'Open folder', 'Ordner öffnen', 'Ouvrir le dossier'],
+    ['Megnyitás csak olvashatóként', 'Open read-only', 'Schreibgeschützt öffnen', 'Ouvrir en lecture seule'],
+    ['Asztal', 'Desktop', 'Schreibtisch', 'Bureau'],
+    ['Mentési állapot', 'Save status', 'Speicherstatus', 'État de l’enregistrement'],
+    ['Fájlnév', 'File name', 'Dateiname', 'Nom du fichier'],
+    ['Új mappa', 'New folder', 'Neuer Ordner', 'Nouveau dossier'],
+    ['Az új mappa neve:', 'Name of the new folder:', 'Name des neuen Ordners:', 'Nom du nouveau dossier :'],
+    ['Érvénytelen mappanév.', 'Invalid folder name.', 'Ungültiger Ordnername.', 'Nom de dossier non valide.'],
+    ['Nem sikerült: {0}', 'Failed: {0}', 'Fehlgeschlagen: {0}', 'Échec : {0}'],
+    ['Nem olvasható: {0}', 'Cannot be read: {0}', 'Nicht lesbar: {0}', 'Illisible : {0}'],
+    ['Ez a mappa üres.', 'This folder is empty.', 'Dieser Ordner ist leer.', 'Ce dossier est vide.'],
+    ['Válassz ki egy fájlt.', 'Select a file.', 'Wählen Sie eine Datei aus.', 'Sélectionnez un fichier.'],
+    ['Adj meg egy érvényes fájlnevet.', 'Enter a valid file name.', 'Geben Sie einen gültigen Dateinamen ein.', 'Saisissez un nom de fichier valide.'],
+    ['A(z) „{0}” már létezik. Felülírod?', '“{0}” already exists. Replace it?', '„{0}“ existiert bereits. Ersetzen?', '« {0} » existe déjà. Le remplacer ?'],
+    ['nem támogatott ABI: {0}', 'unsupported ABI: {0}', 'nicht unterstützte ABI: {0}', 'ABI non prise en charge : {0}'],
+    ['érvénytelen id', 'invalid id', 'ungültige ID', 'identifiant non valide'],
+    ['érvénytelen entry', 'invalid entry', 'ungültiger Einstiegspunkt (entry)', 'point d’entrée (entry) non valide'],
+    ['érvénytelen ikon', 'invalid icon', 'ungültiges Symbol', 'icône non valide'],
+    ['ismeretlen engedély: {0}', 'unknown permission: {0}', 'unbekannte Berechtigung: {0}', 'autorisation inconnue : {0}'],
+    ['a permissions lista kell legyen', 'permissions must be a list', 'permissions muss eine Liste sein', 'permissions doit être une liste'],
+    ['csak olvasható mód', 'read-only mode', 'schreibgeschützter Modus', 'mode lecture seule'],
+  ];
+
+  const DICT = { en: new Map(), de: new Map(), fr: new Map() };
+  for (const [hu, en, de, fr] of TEXTS) {
+    DICT.en.set(hu, en);
+    DICT.de.set(hu, de);
+    DICT.fr.set(hu, fr);
+  }
+
+  /** Before a folder is mounted: the last language used here, else the browser's. */
+  function initial() {
+    try {
+      const s = localStorage.getItem('fluxos.lang');
+      if (LANGS.includes(s)) return s;
+    } catch { /* storage blocked */ }
+    const n = (navigator.language || 'hu').slice(0, 2).toLowerCase();
+    return LANGS.includes(n) ? n : 'hu';
+  }
+
+  let lang = initial();
+  const listeners = [];
+
+  /** The text in the current language; {0}, {1}… are replaced by the arguments. */
+  function t(hu, ...args) {
+    const s = (DICT[lang] && DICT[lang].get(hu)) || hu;
+    return s.replace(/\{(\d+)\}/g, (m, i) => (args[i] !== undefined ? String(args[i]) : m));
+  }
+
+  /** An app's name in the current language (manifest "names", else "name"). */
+  function appName(m) {
+    return (m.names && typeof m.names[lang] === 'string' && m.names[lang]) || m.name || m.id;
+  }
+
+  /** Translates the static page: data-i18n (text), data-i18n-title, data-i18n-code (with <code>). */
+  function apply(root = document) {
+    document.documentElement.lang = lang;
+    for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+    for (const el of root.querySelectorAll('[data-i18n-title]')) {
+      el.title = t(el.dataset.i18nTitle);
+      el.setAttribute('aria-label', el.title);
+    }
+    for (const el of root.querySelectorAll('[data-i18n-code]')) {
+      const [key, code] = [el.dataset.i18nCode, el.dataset.code || ''];
+      el.textContent = '';
+      const parts = t(key).split('{0}');
+      parts.forEach((p, i) => {
+        el.append(p);
+        if (i < parts.length - 1) {
+          const c = document.createElement('code');
+          c.textContent = code;
+          el.append(c);
+        }
+      });
+    }
+  }
+
+  function setLang(l) {
+    if (!LANGS.includes(l)) l = 'hu';
+    try { localStorage.setItem('fluxos.lang', l); } catch { /* storage blocked */ }
+    if (l === lang && document.documentElement.lang === l) return;
+    lang = l;
+    apply();
+    for (const f of listeners) f(lang);
+  }
+
+  window.FluxI18n = {
+    t, appName, apply, setLang,
+    get lang() { return lang; },
+    get locale() { return LOCALES[lang]; },
+    onChange(f) { listeners.push(f); },
+  };
+  document.addEventListener('DOMContentLoaded', () => apply());
+})();

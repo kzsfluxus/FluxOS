@@ -1,0 +1,34 @@
+//! Renders the settings app natively to PNGs (each language, each page).
+//! Usage: cargo run -p fluxos-settings --example shot -- <out-dir>
+use fluxos_egui::i18n::{self, Lang};
+use fluxos_egui::{EguiApp, Renderer};
+use fluxos_settings::{Page, SettingsApp};
+use std::path::PathBuf;
+
+fn save(r: &Renderer, path: PathBuf) {
+    let bytes: Vec<u8> = r.raster.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+    let f = std::fs::File::create(&path).unwrap();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(f), r.raster.width as u32, r.raster.height as u32);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(&bytes).unwrap();
+    println!("wrote {}", path.display());
+}
+
+fn main() {
+    let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
+    for (lang, page) in [(Lang::Hu, Page::Language), (Lang::En, Page::Size), (Lang::De, Page::About), (Lang::Fr, Page::Language)] {
+        let ctx = fluxos_egui::new_context();
+        let mut app = SettingsApp::new(&ctx);
+        i18n::set_lang(lang);
+        app.page = page;
+        if page == Page::About {
+            app.open_licence = Some("fonts/Liberation-LICENSE.txt".into());
+        }
+        let mut r = Renderer::new(ctx, 1.0);
+        for i in 0..4 {
+            r.render(&mut app, (640, 460), i as f64 * 0.1, vec![], true);
+        }
+        save(&r, out.join(format!("settings-{}.png", lang.code())));
+    }
+}

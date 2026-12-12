@@ -1,6 +1,7 @@
 {
   "id": "calculator",
   "name": "Számológép",
+  "names": { "en": "Calculator", "de": "Rechner", "fr": "Calculatrice" },
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,

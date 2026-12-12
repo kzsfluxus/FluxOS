@@ -1,0 +1,17 @@
+# Beállítások — English (British). "magyar = English"
+Beállítások = Settings
+Nyelv = Language
+Felület mérete = Interface size
+Névjegy = About
+Ez az app nem kapott engedélyt a beállítások módosítására. Indítsd újra, és engedélyezd. = This app was not allowed to change the settings. Restart it and allow it.
+A beállítás nem sikerült (hibakód: {0}). = The setting could not be changed (error code: {0}).
+A FluxOS és az appok felületének nyelve. Azonnal érvényes, a nyitott appokban is. = The language of FluxOS and its apps. It takes effect at once, in open apps too.
+A dokumentumok tartalma és a fájlformátumok nem változnak. = The contents of documents and the file formats do not change.
+Nagyobb betűk és gombok minden appban, például gyengénlátó olvasóknak. = Larger text and buttons in every app, for example for readers with low vision.
+{0} % = {0}%
+{0} % (alap) = {0}% (default)
+Minta = Sample
+Árvíztűrő tükörfúrógép — így néz ki a szöveg ebben a méretben. = The quick brown fox jumps over the lazy dog — this is how text looks at this size.
+Verzió: {0} = Version: {0}
+Böngészőben futó, hordozható rendszer saját alkalmazásokkal. Nyílt forráskódú (MIT-licenc). = A portable system with its own apps that runs in the browser. Open source (MIT licence).
+A meghajtón lévő betűkészletek licencei = Licences of the fonts on the drive

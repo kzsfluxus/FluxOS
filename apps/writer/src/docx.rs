@@ -7,6 +7,7 @@
 //! then saves under a new name. Tables are read with their cells; merged
 //! cells show as separate ones, nested tables as paragraphs of the outer cell.
 
+use fluxos_egui::t;
 use crate::doc::{Align, Block, Doc, Fmt, Img, PStyle, Para, Run, TCell, Table};
 use std::sync::Arc;
 use fluxos_office::xml::{self, attr, escape, Ev};
@@ -139,8 +140,8 @@ struct PBuild {
 }
 
 pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
-    let zip = Archive::open(bytes).map_err(|_| "nem .docx fájl (hibás ZIP)".to_string())?;
-    let main = zip.read_string("word/document.xml").map_err(|_| "nem .docx fájl (hiányzik a word/document.xml)".to_string())?;
+    let zip = Archive::open(bytes).map_err(|_| t("nem .docx fájl (hibás ZIP)").to_string())?;
+    let main = zip.read_string("word/document.xml").map_err(|_| t("nem .docx fájl (hiányzik a word/document.xml)").to_string())?;
     let styles = zip.read_string("word/styles.xml").map(|x| read_styles(&x)).unwrap_or_default();
     let numbering = zip.read_string("word/numbering.xml").map(|x| read_numbering(&x)).unwrap_or_default();
     let rels = zip.read_string("word/_rels/document.xml.rels").map(|x| read_rels(&x)).unwrap_or_default();
@@ -171,7 +172,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                 match n.as_str() {
                     "p" => {
                         if !stack.is_empty() {
-                            unsupported.insert("szövegdobozok");
+                            unsupported.insert(t("szövegdobozok"));
                         }
                         stack.push(PBuild::default());
                     }
@@ -243,19 +244,19 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                     "noBreakHyphen" if in_run => push_text(&mut stack, &fmt, "-"),
                     "del" | "instrText" | "delText" => {
                         if n == "del" {
-                            unsupported.insert("követett változások");
+                            unsupported.insert(t("követett változások"));
                         }
                         skip = 1;
                     }
                     "ins" | "moveFrom" | "moveTo" => {
-                        unsupported.insert("követett változások");
+                        unsupported.insert(t("követett változások"));
                     }
                     "tbl" => {
                         depth += 1;
                         if depth == 1 {
                             table = Table { widths: Vec::new(), rows: Vec::new() };
                         } else {
-                            unsupported.insert("táblázatba ágyazott táblázat");
+                            unsupported.insert(t("táblázatba ágyazott táblázat"));
                         }
                     }
                     "gridCol" if depth == 1 => table.widths.push(attr(&a, "w").and_then(|v| v.parse().ok()).unwrap_or(0.0)),
@@ -267,15 +268,15 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                     "gridSpan" if depth == 1 => {
                         span = attr(&a, "val").and_then(|v| v.parse().ok()).unwrap_or(1usize).clamp(1, 63);
                         if span > 1 {
-                            unsupported.insert("egyesített cellák");
+                            unsupported.insert(t("egyesített cellák"));
                         }
                     }
                     "vMerge" => {
-                        unsupported.insert("egyesített cellák");
+                        unsupported.insert(t("egyesített cellák"));
                     }
                     "drawing" if in_run => drawing = Some((0.0, 0.0, None)),
                     "anchor" if drawing.is_some() => {
-                        unsupported.insert("szöveg körüli (lebegő) képek — a szövegben jelennek meg");
+                        unsupported.insert(t("szöveg körüli (lebegő) képek — a szövegben jelennek meg"));
                     }
                     "extent" => {
                         if let Some(d) = drawing.as_mut() {
@@ -289,25 +290,25 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                         }
                     }
                     "pict" | "object" => {
-                        unsupported.insert("rajzok és régi formátumú képek");
+                        unsupported.insert(t("rajzok és régi formátumú képek"));
                     }
                     "headerReference" | "footerReference" => {
-                        unsupported.insert("élőfej és élőláb");
+                        unsupported.insert(t("élőfej és élőláb"));
                     }
                     "footnoteReference" | "endnoteReference" => {
-                        unsupported.insert("lábjegyzetek");
+                        unsupported.insert(t("lábjegyzetek"));
                     }
                     "commentRangeStart" | "commentReference" => {
-                        unsupported.insert("megjegyzések");
+                        unsupported.insert(t("megjegyzések"));
                     }
                     "hyperlink" => {
-                        unsupported.insert("hivatkozások (a szöveg megmarad)");
+                        unsupported.insert(t("hivatkozások (a szöveg megmarad)"));
                     }
                     "fldSimple" | "fldChar" => {
-                        unsupported.insert("mezők (a szöveg megmarad)");
+                        unsupported.insert(t("mezők (a szöveg megmarad)"));
                     }
                     "cols" if attr(&a, "num").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1) > 1 => {
-                        unsupported.insert("hasábok");
+                        unsupported.insert(t("hasábok"));
                     }
                     _ => {}
                 }
@@ -336,7 +337,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                                 }
                             }
                             None => {
-                                unsupported.insert("rajzok, diagramok és nem PNG/JPEG képek");
+                                unsupported.insert(t("rajzok, diagramok és nem PNG/JPEG képek"));
                             }
                         }
                     }

@@ -7,7 +7,7 @@ mappa: minden bemásolt app egy Rustból fordított `.wasm` fájl, saját
 ablakkal és saját adatmappával. A böngésző a futtatókörnyezet, telepíteni
 semmit nem kell.
 
-Appok: **Jegyzet** (szövegszerkesztő), **Naptár**, **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő**, **Táblázat** (.xlsx, .ods, .csv), **Dokumentum** (.docx, .odt).
+Appok: **Jegyzet** (szövegszerkesztő), **Naptár**, **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; névjegy).
 Az architektúrát és az ABI-t az [ARCHITECTURE.md](ARCHITECTURE.md) írja le.
 
 ## Fordítás
@@ -78,6 +78,7 @@ az app hozzáadása a gyökér `Cargo.toml` `members` listájához és a
 ```bash
 cargo test                                   # SDK + appok logikája, natívan
 cargo run -p fluxos-calendar --example shot -- build   # képernyőkép wasm nélkül (minden appnak van shot példája)
+FLUXOS_LANG=de cargo run -p fluxos-calendar --example shot -- build/de   # ugyanez németül (en, de, fr)
 python3 tests/host_test.py                   # böngészős host, Playwright + Chrome
 python3 tests/golden_test.py                 # WebGL vs szoftveres renderelés (lásd SPIKE.md)
 cargo test -p fluxos-sheet --test libreoffice -- --ignored   # a Táblázat .xlsx-ét a LibreOffice is így számolja-e
@@ -109,13 +110,15 @@ cargo run -p fluxos-egui-spike --example golden -- build/testsite/golden
 ## Felépítés
 
 ```
-host/          böngészős host (index.html, host.js, worker.js, gl.js, dialogs.js, host.css, logo.svg)
+host/          böngészős host (index.html, host.js, worker.js, gl.js, dialogs.js, i18n.js, host.css, logo.svg)
 assets/system/ a meghajtó system/ mappája (közös fontok és fonts.conf)
 sdk/           Rust SDK: ABI-kötések (v1 és v2), canvas, font, input, ui, fs, files, time
-sdk-egui/      egui-integráció: ABI v2, WebGL-es mesh mód, szoftveres tartalék, rendszerfontok
-apps/          editor, calendar, photo, calculator, files, sheet, writer, egui-spike (mind egui SDK, ABI v2)
+sdk-egui/      egui-integráció: ABI v2, WebGL-es mesh mód, szoftveres tartalék, rendszerfontok, fordítás (i18n), nagyítás
+apps/          editor, calendar, photo, calculator, files, sheet, writer, settings, egui-spike (mind egui SDK, ABI v2);
+               fordításaik: apps/<id>/lang/{en,de,fr}.txt
 office/        közös office-réteg: ZIP, XML, szövegkódolás (.xlsx, .ods, .docx, .odt)
 media/         közös képréteg: PNG/JPEG kódolás és dekódolás, EXIF-tájolás (Fotó, Dokumentum)
+pdf/           közös PDF-író: oldalak, beágyazott (részhalmaz) fontok, vonalak, képek (Dokumentum, Táblázat)
 tests/         host end-to-end teszt + C ABI-szonda
 sample-files/  mintadokumentumok a files/ mappába (első indításhoz)
 ```

@@ -123,14 +123,13 @@ Részletek: [5.1](#51-táblázat-terv). Röviden:
   amit a Táblázat nem kezel (diagram, kép, makró, feltételes formázás…),
   megnyitáskor sáv jelzi, és a mentés nem írja felül az eredetit: „Mentés
   másként” új néven ajánlja fel.
-- **Képletek a felületen magyarul** (SZUM, HA, FKERES…), tizedesvesszővel és
-  `;` elválasztóval, mint a magyar Excelben; beíráskor az angol nevek is
+- **Képletek a felület nyelvén** (magyarul SZUM, HA, FKERES…, tizedesvesszővel
+  és `;` elválasztóval, mint a magyar Excelben); beíráskor az angol nevek is
   működnek. A fájlba az Excel szabványos angol alakja kerül, így más program
   is érti.
 - **Nyelvi tábla:** a függvénynevek, a hibakódok, a tizedesjel és az
-  elválasztó nyelvenként egy táblázatból jönnek (most csak a magyar van
-  kitöltve). A későbbi globális nyelvválasztáskor (angol, német, francia) egy
-  új nyelv csak egy új tábla, kódváltoztatás nélkül.
+  elválasztó nyelvenként egy táblázatból jönnek (magyar, angol, német,
+  francia: `formula::for_lang`, lásd 5.3).
 
 ### D12. Szövegszerkesztő (office, 2. app)
 Részletek: [5.2](#52-dokumentum). Röviden:
@@ -149,6 +148,74 @@ Részletek: [5.2](#52-dokumentum). Röviden:
   Romanéval és a Courier Newéval azonos); a név a fájlban megmarad. Ha a
   dokumentumfontok hiányoznak, a rendszerfontok és a kétszer rajzolt félkövér
   a tartalék.
+
+### D13. Nyelvesítés és Beállítások app
+Részletek: [5.3](#53-nyelvesítés). Röviden:
+- **Beállítások app** (`settings`, egui) a host-panel helyett: ugyanúgy néz ki és
+  ugyanúgy fordítható, mint a többi app, és bővíthető. Az appok továbbra sem
+  írhatnak a `system/`-be: a `system:settings` engedélyű app a `settings_set`
+  hívással kér módosítást, a host ellenőrzi, beírja a `settings.json`-ba, és
+  minden appnak szól (`SETTINGS_CHANGED`, 12-es esemény). Mindhárom ABI-elem
+  bővítés, a régi appokat nem érinti.
+- **Azonnali váltás:** az egui minden képkockát újrarajzol, így a katalógus
+  cseréje a következő képkockában látszik, a nyitott appokban is.
+- **Gettext-stílus, a magyar szöveg a kulcs:** `t("Mentés")`, `tf("Mentve: {0}", …)`.
+  A felület magyarul készült, így a kód olvasható marad; hiányzó fordításnál a
+  magyar szöveg jelenik meg, nem üres hely. A fordítások appokként
+  `lang/{en,de,fr}.txt` fájlokban vannak (`magyar = fordítás`), fordításkor
+  beépülnek; a közös szavakat az SDK adja. Egy teszt minden appban jelzi a
+  hiányzó és a fölösleges sorokat.
+- **Nyelvváltozatok:** brit angol (nap/hó/év, a hét hétfővel kezdődik); a
+  németben „Sie”, a franciában „vous” (nyilvános, intézményi szoftver), a
+  magyar tegező marad. A német és a francia szöveget kiadás előtt érdemes
+  anyanyelvi lektorral átnézetni.
+
+### D14. PDF-export
+- **Saját PDF-írás**, nem a böngésző nyomtatása: az appok maguk rajzolnak, így a
+  böngésző nem tördelné úgy, ahogy a képernyő mutatja, és a nyomtatási ablak
+  gépenként más. A `fluxos-pdf` csomag (`pdf/`) a `pdf-writer` és a `subsetter`
+  csomagra épül (a Typst fejlesztőié, MIT/Apache, wasm-ban is fut).
+- **A hívó tördel:** a csomag csak leírja, amit kap: oldalak (pontban, bal felső
+  sarokból), egyenként elhelyezett karakterek (`Pen`: font, méret, szín, dőlés),
+  vonalak, téglalapok, képek. A Dokumentum a képernyőn látott elrendezést adja
+  át (ugyanazok a sorok, törések, pozíciók; 96 dpi → 72 dpi).
+- **Fontok:** a meghajtó fontjai (`fonts::definitions`), csak a használt
+  karakterekkel, CID-fontként, `ToUnicode` táblával (a szöveg kereshető,
+  másolható). Ha egy karakter nincs az elsődleges fontban, a család
+  következő fontja adja, ahogy a képernyőn. A dőlt betű döntött álló betű,
+  mint a képernyőn.
+- **Képek:** a JPEG változatlanul (ha nem kell EXIF szerint forgatni), a többi
+  tömörített RGB-ként, az átlátszóság külön maszkként.
+- **Közös egui-réteg:** `fluxos_egui::pdf::PdfText` egy egui-galley karaktereit
+  teszi a PDF-be (a fontokat a család sorrendjében választja, az aláhúzást és
+  az áthúzást egy vonalként húzza); a Dokumentum és a Táblázat is ezt használja.
+- **Táblázat:** az aktív munkalap kitöltött része, A4-en. Álló lap, ha az
+  oszlopok kiférnek, különben fekvő; ha így sem, kicsinyítés legfeljebb 60%-ig,
+  a maradék oszlopok további lapokra kerülnek (előbb lefelé, aztán jobbra, mint
+  az Excelben). A rögzített sorok és oszlopok minden lapon megismétlődnek
+  (nyomtatási címek). Világosszürke rácsvonalak, a cellák úgy, mint a képernyőn;
+  több lapnál lapszám alul.
+- **Táblázat fontjai:** a cellák Liberation Sans 10 pt-tal (a LibreOffice
+  alapértéke, Arial-méretű), valódi félkövérrel; dokumentumfontok nélkül marad
+  a rendszerfont és a kétszer rajzolt félkövér.
+- Nincs benne: hivatkozások, könyvjelzők, PDF/A, élőfej/élőláb beállítása,
+  nyomtatási terület kijelölése.
+
+### D15. Zsebrendszer: kiadás a gépre (Z1a)
+- **A host végzi, engedélyhez kötve:** az appok továbbra is csak a meghajtón
+  dolgoznak. Az új `files:export` engedélyt a host appónként egyszer kérdezi
+  (a fájlok a felhasználó sajátjai, és a saját gépére kerülnek), nem fájlonként.
+- **Letöltés:** a böngésző saját letöltése (`<a download>`); mappa vagy több elem
+  egy zip-be, amelyet a host ír (tömörítés nélkül: a dokumentumok és képek
+  többnyire már tömörítettek, és így gyors, egyszerű).
+- **Megnyitás és nyomtatás:** blob-URL új lapon, illetve rejtett keretben a
+  böngésző nyomtatási ablaka. Fájl mentése nem kell hozzá. Letiltott új lapnál
+  értesítés linkkel (arra kattintva a böngésző már engedi).
+- **Felület:** Fájlkezelő: „Letöltés a gépre” (eszköztár és helyi menü),
+  „Megnyitás a böngészőben” (PDF, kép, szöveg); Dokumentum és Táblázat:
+  „PDF ▾” menü „Exportálás…” és „Nyomtatás…” ponttal.
+- A Z1 hátralévő része: Z1b a gép Letöltések mappája (csak olvasható), Z1c
+  biztonsági mentés zip-be és visszaállítás új mappába.
 
 ## 2. Mappastruktúra az USB-n
 
@@ -405,10 +472,8 @@ fluxos_sdk::app!(Hello);
 - **v2:** appok Workerben (D10, 3.1 fejezet), hogy egy lefagyó app ne vigye
   magával a lapot; natív host `wasmtime`-mal.
 - **v3:** appok közötti fájlmegosztás (közös `shared/` mappa, engedélykéréssel).
-- **Az office után:** globális nyelvválasztás (magyar, angol, német, francia).
-  A beállítás a `system/settings.json`-ban van (a host írja, az appok a
-  `system_read`-del olvassák, nincs ABI-változás); a felületi szövegek
-  szövegkatalógusba kerülnek, a képletek nyelvi táblája már a Táblázatban kész.
+- **Az office után:** globális nyelvválasztás (magyar, angol, német, francia)
+  és Beállítások app: lásd D13 és 5.3.
 
 ## 5.1 Táblázat
 
@@ -660,3 +725,59 @@ fluxos_sdk::app!(Hello);
 ### Tesztelés
 - Mintafájlok `python-docx`-szel; amit a Dokumentum ment, azt `python-docx` és
   LibreOffice is visszaolvassa (LibreOffice parancssorból szöveggé alakítja).
+
+## 5.3 Nyelvesítés
+
+### Szakaszok
+1. **N1 (kész):** a beállítások ABI-ja (`settings_set`, `SETTINGS_CHANGED`,
+   `system:settings`), a fordítási keret az egui-SDK-ban (`i18n`: `t`, `tf`,
+   katalógusok, teljességi teszt), a nagyítás, a host szövegei
+   (`host/i18n.js`, az appnevek a manifest `names` mezőjéből), a Beállítások
+   app (nyelv, felület mérete, névjegy a fontlicencekkel), próbaként a
+   Számológép.
+2. **N2 (kész):** a többi app szövegei (Jegyzet, Naptár, Fotó, Fájlkezelő,
+   Táblázat, Dokumentum), a fájlhibák (`FileErrorText::text`, az SDK
+   `Error::message`-e magyar kulcs marad), a megnyitott fájlok nem kezelt
+   elemeinek listája, a képlet-elemző hibaüzenetei, a magyar ünnepnapok neve,
+   a félkövér/dőlt gombok betűi (B/I, F/K, G/I). Ami adat, az nem változik: a
+   mappák neve a meghajtón (Jegyzetek, Képek), a `-szerk` utótag, az .ics és
+   az office-fájlok tartalma. Az egui-spike fejlesztői próbaapp, nincs fordítva.
+   A képernyőképek bármelyik nyelven: `FLUXOS_LANG=de cargo run -p
+   fluxos-<app> --example shot -- build/de`.
+3. **N3 (kész):** a nyelvfüggő működés, közös helyen: `fluxos_egui::locale`
+   (tizedesjel, ezres tagolás, hónap- és napnevek, dátumformák, dátum
+   beolvasása, dátumtartomány). Minden függvény kifejezetten megkapja a nyelvet.
+   - Magyar: „2026. december 11.”, „2026. 12. 11.”, „1 234,5”; brit angol:
+     „11 December 2026”, „11/12/2026”, „1,234.5”; német: „11. Dezember 2026”,
+     „11.12.2026”, „1.234,5”; francia: „11 décembre 2026”, „11/12/2026”,
+     „1 234,5”. A hét mindenhol hétfővel kezdődik, az idő 24 órás.
+   - Táblázat: a képletnyelv (függvénynevek, IGAZ/HAMIS, hibakódok,
+     tizedesjel, elválasztó) a német és a francia Excel neveit követi, angolul
+     az Excel eredeti neveit; az angol nevek beíráskor minden nyelven
+     működnek. A fájlba továbbra is a szabványos angol alak kerül. A
+     körhivatkozás jelölése (#KÖR!, #CIRC!, #ZIRKEL!) csak a képernyőn
+     látszik, fájlban #VALUE!. Számok és dátumok beírása és megjelenítése a
+     nyelv szerint; az ISO dátum (2026-12-11) mindenhol működik. Rendezés:
+     magyarul a magyar ábécé, máshol az ékezetek csak döntetlennél számítanak
+     (é az e-vel, ä az a-val, ß mint ss). Új munkalap: Munka1, Sheet1,
+     Tabelle1, Feuil1.
+   - Számológép: a tizedesjel a nyelvé (a vessző és a pont mindig olvasható,
+     így a korábbi előzmények is), a tagolás keskeny szóköz marad.
+   - Naptár: címek, napnevek, rövidítések, emlékeztetők dátuma. A
+     szerkesztőablak dátummezője ISO marad.
+   - Fájlkezelő: méret és módosítás ideje; Dokumentum: szószámláló tagolása.
+   - Nem változik: a „Ft” pénznemformátum, a magyar ünnepnapok köre, a
+     fájlformátumok.
+
+### Nagyítás
+- Az SDK a `zoom` szerint állítja az egui `zoom_factor`-át, és a futtatókörnyezet
+  a képernyőméretet és az egér koordinátáit ezzel osztva adja át (az egui a
+  méretet pontokban várja; mérve: mindig a leosztott méretet kell adni, váltáskor is).
+
+### Tesztelés
+- Appokként `every_text_is_translated` (a forráskód `t("…")`/`tf("…")` szövegei
+  mindhárom nyelvben megvannak, és nincs fölösleges sor).
+- A host-tesztben (`tests/host_test.py`) a `v2s` próbaapp a `system:settings`
+  engedéllyel: engedélykérés, írás a meghajtóra, a többi app értesítése,
+  elutasítás engedély nélkül és rossz értékre, a host felületének és az
+  appneveknek az átváltása.

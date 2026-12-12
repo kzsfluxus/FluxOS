@@ -1,0 +1,17 @@
+# Beállítások — français (vouvoiement). "magyar = français"
+Beállítások = Paramètres
+Nyelv = Langue
+Felület mérete = Taille de l’interface
+Névjegy = À propos
+Ez az app nem kapott engedélyt a beállítások módosítására. Indítsd újra, és engedélyezd. = Cette application n’a pas l’autorisation de modifier les paramètres. Relancez-la et autorisez-la.
+A beállítás nem sikerült (hibakód: {0}). = Le paramètre n’a pas pu être modifié (code d’erreur : {0}).
+A FluxOS és az appok felületének nyelve. Azonnal érvényes, a nyitott appokban is. = La langue de FluxOS et de ses applications. Elle s’applique immédiatement, y compris aux applications ouvertes.
+A dokumentumok tartalma és a fájlformátumok nem változnak. = Le contenu des documents et les formats de fichier ne changent pas.
+Nagyobb betűk és gombok minden appban, például gyengénlátó olvasóknak. = Texte et boutons plus grands dans toutes les applications, par exemple pour les lecteurs malvoyants.
+{0} % = {0} %
+{0} % (alap) = {0} % (par défaut)
+Minta = Aperçu
+Árvíztűrő tükörfúrógép — így néz ki a szöveg ebben a méretben. = Portez ce vieux whisky au juge blond qui fume — voici le texte à cette taille.
+Verzió: {0} = Version : {0}
+Böngészőben futó, hordozható rendszer saját alkalmazásokkal. Nyílt forráskódú (MIT-licenc). = Un système portable avec ses propres applications, qui fonctionne dans le navigateur. Open source (licence MIT).
+A meghajtón lévő betűkészletek licencei = Licences des polices présentes sur le disque

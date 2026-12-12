@@ -3,6 +3,7 @@
 // Only one dialog is shown at a time; later ones wait in a queue.
 'use strict';
 (() => {
+  const T = (s, ...a) => (window.FluxI18n ? window.FluxI18n.t(s, ...a) : s);
   let queue = Promise.resolve();
 
   /** Runs `show` once every earlier dialog has closed. */
@@ -78,8 +79,8 @@
       lab.append(box, document.createTextNode(' ' + rememberLabel));
       const done = (ok) => { d.close(); resolve(ok ? { id: chosen, always: box.checked } : null); };
       d.card.append(list, lab, buttonRow([
-        { label: 'Mégse', value: 'cancel' },
-        { label: 'Megnyitás', value: 'ok', primary: true },
+        { label: T('Mégse'), value: 'cancel' },
+        { label: T('Megnyitás'), value: 'ok', primary: true },
       ], (v) => done(v === 'ok')));
       d.ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(false); });
     }));
@@ -118,14 +119,14 @@
       const nameInput = document.createElement('input');
       nameInput.className = 'dlg-name';
       nameInput.value = o.suggested || '';
-      nameInput.placeholder = 'Fájlnév';
+      nameInput.placeholder = T('Fájlnév');
 
-      const newFolder = el('button', 'dlg-btn dlg-mkdir', 'Új mappa');
+      const newFolder = el('button', 'dlg-btn dlg-mkdir', T('Új mappa'));
       newFolder.addEventListener('click', async () => {
-        const name = (window.prompt('Az új mappa neve:') || '').trim();
+        const name = (window.prompt(T('Az új mappa neve:')) || '').trim();
         if (!name) return;
-        if (/[\\/]/.test(name) || name === '.' || name === '..') { err.textContent = 'Érvénytelen mappanév.'; return; }
-        try { await o.mkdir(join(dir, name)); await go(dir); } catch (e) { err.textContent = `Nem sikerült: ${e.message || e}`; }
+        if (/[\\/]/.test(name) || name === '.' || name === '..') { err.textContent = T('Érvénytelen mappanév.'); return; }
+        try { await o.mkdir(join(dir, name)); await go(dir); } catch (e) { err.textContent = T('Nem sikerült: {0}', e.message || e); }
       });
       tools.append(newFolder);
 
@@ -139,7 +140,7 @@
           entries = (await o.list(dir)).filter((e) => e.kind === 'directory' || !o.filter.length || o.filter.includes(extOf(e.name)));
         } catch (e) {
           entries = [];
-          err.textContent = `Nem olvasható: ${e.message || e}`;
+          err.textContent = T('Nem olvasható: {0}', e.message || e);
         }
         entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'hu') : a.kind === 'directory' ? -1 : 1));
         render();
@@ -160,7 +161,7 @@
           crumbs.append(b);
         });
         listEl.replaceChildren();
-        if (!entries.length) listEl.append(el('p', 'dlg-empty', 'Ez a mappa üres.'));
+        if (!entries.length) listEl.append(el('p', 'dlg-empty', T('Ez a mappa üres.')));
         for (const e of entries) {
           const row = el('div', 'dlg-row' + (selected.has(e.name) ? ' selected' : ''));
           row.dataset.name = e.name;
@@ -192,27 +193,27 @@
       async function confirmChoice() {
         err.textContent = '';
         if (o.mode === 'open') {
-          if (!selected.size) { err.textContent = 'Válassz ki egy fájlt.'; return; }
+          if (!selected.size) { err.textContent = T('Válassz ki egy fájlt.'); return; }
           finish([...selected].map((n) => join(dir, n)));
           return;
         }
         const name = nameInput.value.trim();
-        if (!name || /[\\/]/.test(name) || name === '.' || name === '..') { err.textContent = 'Adj meg egy érvényes fájlnevet.'; return; }
+        if (!name || /[\\/]/.test(name) || name === '.' || name === '..') { err.textContent = T('Adj meg egy érvényes fájlnevet.'); return; }
         let finalName = name;
         if (o.filter.length && !o.filter.includes(extOf(name))) finalName = `${name}.${o.filter[0]}`;
         const path = join(dir, finalName);
         if (await o.exists(path)) {
-          const ok = window.confirm(`A(z) „${finalName}” már létezik. Felülírod?`);
+          const ok = window.confirm(T('A(z) „{0}” már létezik. Felülírod?', finalName));
           if (!ok) return;
         }
         finish([path]);
       }
 
-      const okLabel = o.mode === 'open' ? 'Megnyitás' : 'Mentés';
+      const okLabel = o.mode === 'open' ? T('Megnyitás') : T('Mentés');
       d.card.append(crumbs, tools, listEl);
       if (o.mode === 'save') d.card.append(nameInput);
       d.card.append(err, buttonRow([
-        { label: 'Mégse', value: 'cancel' },
+        { label: T('Mégse'), value: 'cancel' },
         { label: okLabel, value: 'ok', primary: true },
       ], (v) => (v === 'ok' ? confirmChoice() : finish(null))));
       d.card.querySelector('.dlg-btn[data-value="ok"]').classList.add('dlg-ok');

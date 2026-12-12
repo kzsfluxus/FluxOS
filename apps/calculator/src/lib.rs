@@ -1,7 +1,7 @@
 //! Számológép — the first FluxOS app on the egui SDK.
 //!
 //! Type an expression (or use the keypad) and press Enter. Results use the
-//! Hungarian decimal comma; the previous result is available as `ans`.
+//! decimal mark of the interface language (both `,` and `.` are read); the previous result is available as `ans`.
 //! History is kept in the app's data folder (`data/calculator/history.txt`).
 
 pub mod expr;
@@ -9,7 +9,14 @@ pub mod expr;
 use egui::{Align, FontFamily, FontId, Key, Layout, RichText, Sense, TextEdit, Vec2};
 use expr::{eval, format, format_grouped, Angle, Error};
 use fluxos_egui::theme::palette;
-use fluxos_egui::{data, sys, EguiApp};
+use fluxos_egui::i18n::{self, Catalog, Lang};
+use fluxos_egui::{data, sys, t, EguiApp};
+
+pub const CATALOGS: [Catalog; 3] = [
+    Catalog { lang: Lang::En, text: include_str!("../lang/en.txt") },
+    Catalog { lang: Lang::De, text: include_str!("../lang/de.txt") },
+    Catalog { lang: Lang::Fr, text: include_str!("../lang/fr.txt") },
+];
 
 const HISTORY_FILE: &str = "history.txt";
 const HISTORY_MAX: usize = 50;
@@ -18,7 +25,7 @@ const GAP: f32 = 6.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub expr: String,
-    /// Formatted for re-entry (decimal comma, no grouping).
+    /// Formatted for re-entry (the language's decimal mark, no grouping).
     pub result: String,
 }
 
@@ -28,7 +35,9 @@ pub struct Calculator {
     pub scientific: bool,
     pub ans: f64,
     pub history: Vec<Entry>,
-    pub error: Option<String>,
+    pub error: Option<Error>,
+    /// The window title last sent (it follows the language).
+    title: &'static str,
     /// After "=", typing a number starts over; an operator continues the result.
     just_evaluated: bool,
     move_cursor_to_end: bool,
@@ -84,6 +93,7 @@ impl Calculator {
             error: None,
             just_evaluated: false,
             move_cursor_to_end: true,
+            title: "",
         };
         c.load_history();
         c
@@ -126,7 +136,7 @@ impl Calculator {
                 self.just_evaluated = true;
             }
             Err(Error::Empty) => {}
-            Err(e) => self.error = Some(e.message()),
+            Err(e) => self.error = Some(e),
         }
         self.move_cursor_to_end = true;
     }
@@ -179,12 +189,12 @@ impl Calculator {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.angle, Angle::Deg, "FOK").on_hover_text("Szögek fokban");
-            ui.selectable_value(&mut self.angle, Angle::Rad, "RAD").on_hover_text("Szögek radiánban");
+            ui.selectable_value(&mut self.angle, Angle::Deg, t("FOK")).on_hover_text(t("Szögek fokban"));
+            ui.selectable_value(&mut self.angle, Angle::Rad, "RAD").on_hover_text(t("Szögek radiánban"));
             ui.separator();
-            ui.toggle_value(&mut self.scientific, "Tudományos");
+            ui.toggle_value(&mut self.scientific, t("Tudományos"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Másolás").on_hover_text("Az eredmény másolása").clicked() {
+                if ui.button(t("Másolás")).on_hover_text(t("Az eredmény másolása")).clicked() {
                     let text = eval(&self.input, self.angle, self.ans).map(format).unwrap_or_else(|_| self.input.clone());
                     ui.ctx().copy_text(text);
                 }
@@ -203,18 +213,18 @@ impl Calculator {
                 ui.with_layout(Layout::top_down(Align::Max), |ui| {
                     if self.history.is_empty() {
                         ui.add_space((height - 40.0).max(0.0));
-                        ui.label(RichText::new("Az előzmények itt jelennek meg.").color(palette::MUTED));
+                        ui.label(RichText::new(t("Az előzmények itt jelennek meg.")).color(palette::MUTED));
                     }
                     for (i, e) in self.history.iter().enumerate() {
                         let r = ui
                             .add(egui::Label::new(RichText::new(&e.expr).color(palette::MUTED)).sense(Sense::click()))
-                            .on_hover_text("Kattints a kifejezés újrahasználatához");
+                            .on_hover_text(t("Kattints a kifejezés újrahasználatához"));
                         if r.clicked() {
                             reuse = Some((i, false));
                         }
                         let r = ui
                             .add(egui::Label::new(RichText::new(format!("= {}", group_text(&e.result))).size(17.0)).sense(Sense::click()))
-                            .on_hover_text("Kattints az eredmény beillesztéséhez");
+                            .on_hover_text(t("Kattints az eredmény beillesztéséhez"));
                         if r.clicked() {
                             reuse = Some((i, true));
                         }
@@ -278,7 +288,7 @@ impl Calculator {
         }
 
         let (text, color) = match (&self.error, self.preview()) {
-            (Some(e), _) => (e.clone(), palette::DANGER),
+            (Some(e), _) => (e.message(), palette::DANGER),
             (None, Some(p)) => (format!("= {p}"), palette::MUTED),
             (None, None) => (String::new(), palette::MUTED),
         };
@@ -293,7 +303,10 @@ impl Calculator {
         for row in rows {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
+                let dec: &'static str = if fluxos_egui::locale::decimal(i18n::lang()) == '.' { "." } else { "," };
                 for &(label, code) in row {
+                    // The decimal key shows and types the interface language's mark.
+                    let (label, code) = if label == "," { (dec, dec) } else { (label, code) };
                     let is_op = matches!(label, "÷" | "×" | "−" | "+" | "%");
                     let mut text = RichText::new(label).size(19.0);
                     if label == "C" {
@@ -302,7 +315,7 @@ impl Calculator {
                         text = text.color(palette::ACCENT_LIGHT);
                     }
                     let mut b = egui::Button::new(text);
-                    if label.chars().all(|c| c.is_ascii_digit()) || label == "," {
+                    if label.chars().all(|c| c.is_ascii_digit()) || label == dec {
                         b = b.fill(palette::PANEL);
                     }
                     if ui.add_sized([w, key_h], b).clicked() {
@@ -319,7 +332,7 @@ impl Calculator {
         let w = ((ui.available_width() - 3.0 * GAP) / 4.0).floor();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            if ui.add_sized([w, key_h], egui::Button::new(RichText::new("ans").size(17.0))).on_hover_text("Az előző eredmény").clicked() {
+            if ui.add_sized([w, key_h], egui::Button::new(RichText::new("ans").size(17.0))).on_hover_text(t("Az előző eredmény")).clicked() {
                 self.press("ans");
             }
             if ui.add_sized([w, key_h], egui::Button::new(RichText::new("^").size(19.0))).clicked() {
@@ -341,11 +354,15 @@ fn group_text(result: &str) -> String {
 
 impl EguiApp for Calculator {
     fn new(_ctx: &egui::Context) -> Self {
-        sys::set_title("Számológép");
+        i18n::register(&CATALOGS);
         Calculator::new_state()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
+        if self.title != t("Számológép") {
+            self.title = t("Számológép");
+            sys::set_title(self.title);
+        }
         egui::Panel::top("calc-top").show(ui, |ui| {
             ui.add_space(2.0);
             self.top_bar(ui);
@@ -370,7 +387,7 @@ impl EguiApp for Calculator {
             self.history_view(ui, h);
             if !self.history.is_empty() {
                 ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 22.0), Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("Előzmények törlése").clicked() {
+                    if ui.small_button(t("Előzmények törlése")).clicked() {
                         self.clear_history();
                     }
                 });
@@ -384,6 +401,24 @@ fluxos_egui::egui_app!(Calculator);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_text_is_translated() {
+        let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn errors_follow_the_language() {
+        i18n::register(&CATALOGS);
+        let e = eval("√(-4)", Angle::Deg, 0.0).unwrap_err();
+        assert_eq!(e.message(), "Értelmezési tartományon kívül: négyzetgyök");
+        i18n::set_lang(Lang::En);
+        assert_eq!(e.message(), "Outside the domain: square root");
+        i18n::set_lang(Lang::Fr);
+        assert_eq!(eval("1÷0", Angle::Deg, 0.0).unwrap_err().message(), "Division par zéro impossible");
+        i18n::set_lang(Lang::Hu);
+    }
 
     fn calc() -> Calculator {
         let mut c = Calculator::new_state();
@@ -421,7 +456,7 @@ mod tests {
         keys(&mut c, &["\u{1}C", "ans", "×", "8", "="]);
         assert_eq!(c.input, "1");
         keys(&mut c, &["\u{1}C", "1", "÷", "0", "="]);
-        assert!(c.error.as_deref().unwrap().contains("Nullával"));
+        assert!(c.error.as_ref().unwrap().message().contains("Nullával"));
         assert_eq!(c.input, "1÷0", "a failed evaluation keeps the input for fixing");
     }
 

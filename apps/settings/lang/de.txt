@@ -1,0 +1,17 @@
+# Beállítások — Deutsch (Sie-Form). "magyar = Deutsch"
+Beállítások = Einstellungen
+Nyelv = Sprache
+Felület mérete = Größe der Oberfläche
+Névjegy = Info
+Ez az app nem kapott engedélyt a beállítások módosítására. Indítsd újra, és engedélyezd. = Diese App darf die Einstellungen nicht ändern. Starten Sie sie neu und erlauben Sie es.
+A beállítás nem sikerült (hibakód: {0}). = Die Einstellung konnte nicht geändert werden (Fehlercode: {0}).
+A FluxOS és az appok felületének nyelve. Azonnal érvényes, a nyitott appokban is. = Die Sprache von FluxOS und seinen Apps. Sie gilt sofort, auch in geöffneten Apps.
+A dokumentumok tartalma és a fájlformátumok nem változnak. = Der Inhalt der Dokumente und die Dateiformate ändern sich nicht.
+Nagyobb betűk és gombok minden appban, például gyengénlátó olvasóknak. = Größere Schrift und Schaltflächen in allen Apps, zum Beispiel für sehbehinderte Leserinnen und Leser.
+{0} % = {0} %
+{0} % (alap) = {0} % (Standard)
+Minta = Beispiel
+Árvíztűrő tükörfúrógép — így néz ki a szöveg ebben a méretben. = Victor jagt zwölf Boxkämpfer quer über den großen Sylter Deich — so sieht Text in dieser Größe aus.
+Verzió: {0} = Version: {0}
+Böngészőben futó, hordozható rendszer saját alkalmazásokkal. Nyílt forráskódú (MIT-licenc). = Ein portables System mit eigenen Apps, das im Browser läuft. Quelloffen (MIT-Lizenz).
+A meghajtón lévő betűkészletek licencei = Lizenzen der Schriften auf dem Laufwerk

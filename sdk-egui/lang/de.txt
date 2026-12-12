@@ -1,0 +1,24 @@
+# FluxOS SDK — Wörter, die jede App braucht. "magyar = Deutsch" (Sie-Form).
+Mégse = Abbrechen
+Mentés = Speichern
+Mentés másként… = Speichern unter…
+Megnyitás… = Öffnen…
+Megnyitás = Öffnen
+Új = Neu
+Bezárás = Schließen
+Vissza = Rückgängig
+Újra = Wiederholen
+Igen = Ja
+Nem = Nein
+Elvetés = Verwerfen
+Mentetlen változások = Ungespeicherte Änderungen
+
+# File errors (files::Error)
+nem található = nicht gefunden
+érvénytelen útvonal = ungültiger Pfad
+nincs hozzá engedély = keine Berechtigung
+már létezik = existiert bereits
+írási/olvasási hiba = Lese-/Schreibfehler
+megszakítva = abgebrochen
+a meghajtó csak olvasható = das Laufwerk ist schreibgeschützt
+ismeretlen hiba = unbekannter Fehler

@@ -9,10 +9,19 @@
 pub mod image;
 pub mod model;
 
+use fluxos_egui::i18n::{self, Catalog, Lang};
+use fluxos_egui::{t, tf};
 use egui::{Align, Color32, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind};
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::{sys, EguiApp};
-use model::{join, CropRect, Library, TOOLS};
+use model::{join, CropRect, Library, tools};
+
+/// Translations of this app's texts (the Hungarian text is the key).
+pub const CATALOGS: [Catalog; 3] = [
+    Catalog { lang: Lang::En, text: include_str!("../lang/en.txt") },
+    Catalog { lang: Lang::De, text: include_str!("../lang/de.txt") },
+    Catalog { lang: Lang::Fr, text: include_str!("../lang/fr.txt") },
+];
 
 pub struct PhotoApp {
     pub lib: Library,
@@ -32,9 +41,9 @@ impl PhotoApp {
         let t = match &self.lib.photo {
             Some(p) => {
                 let name = p.path.rsplit('/').next().unwrap_or(&p.path);
-                format!("Fotó — {name}{}", if p.dirty { " •" } else { "" })
+                tf("Fotó — {0}{1}", &[&name, &(if p.dirty { " •" } else { "" })])
             }
-            None => "Fotó".into(),
+            None => t("Fotó").into(),
         };
         let t = if self.lib.adjust != (0, 0) && !t.ends_with('•') { format!("{t} •") } else { t };
         if t != self.last_title {
@@ -70,29 +79,29 @@ impl PhotoApp {
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let has = self.lib.photo.is_some();
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Megnyitás…").on_hover_text("Ctrl+O").clicked() {
+            if ui.button(t("Megnyitás…")).on_hover_text("Ctrl+O").clicked() {
                 self.lib.open_dialog();
             }
             ui.separator();
-            for (label, tool) in TOOLS {
+            for (label, tool) in tools() {
                 if ui.add_enabled(has, egui::Button::new(label)).clicked() {
                     self.lib.apply(tool);
                 }
             }
             let cropping = self.cropping.is_some();
-            if ui.add_enabled(has, egui::Button::new("Vágás").selected(cropping)).on_hover_text("Jelölj ki egy téglalapot a képen").clicked() {
+            if ui.add_enabled(has, egui::Button::new(t("Vágás")).selected(cropping)).on_hover_text(t("Jelölj ki egy téglalapot a képen")).clicked() {
                 self.cropping = if cropping { None } else { Some(None) };
             }
             ui.separator();
-            if ui.add_enabled(self.lib.can_undo(), egui::Button::new("Vissza")).on_hover_text("Ctrl+Z").clicked() {
+            if ui.add_enabled(self.lib.can_undo(), egui::Button::new(t("Vissza"))).on_hover_text("Ctrl+Z").clicked() {
                 self.lib.undo();
             }
             let dirty = self.lib.dirty();
-            let save = if dirty { theme::primary_button("Mentés") } else { egui::Button::new("Mentés") };
-            if ui.add_enabled(dirty, save).on_hover_text("Ctrl+S — a szerkesztett kép -szerk.png néven az eredeti mellé kerül").clicked() {
+            let save = if dirty { theme::primary_button(t("Mentés")) } else { egui::Button::new(t("Mentés")) };
+            if ui.add_enabled(dirty, save).on_hover_text(t("Ctrl+S — a szerkesztett kép -szerk.png néven az eredeti mellé kerül")).clicked() {
                 self.lib.save();
             }
-            if ui.add_enabled(has, egui::Button::new("Mentés másként…")).on_hover_text("PNG vagy JPEG, a kiterjesztés szerint").clicked() {
+            if ui.add_enabled(has, egui::Button::new(t("Mentés másként…"))).on_hover_text(t("PNG vagy JPEG, a kiterjesztés szerint")).clicked() {
                 self.lib.save_as_dialog();
             }
         });
@@ -107,30 +116,30 @@ impl PhotoApp {
             self.size_for = photo.generation_of_image();
         }
         ui.add_space(8.0);
-        ui.label(RichText::new("Korrekció").size(theme::SMALL).color(palette::MUTED));
+        ui.label(RichText::new(t("Korrekció")).size(theme::SMALL).color(palette::MUTED));
         let (mut b, mut c) = self.lib.adjust;
-        ui.add(egui::Slider::new(&mut b, -100..=100).text("Fényerő"));
-        ui.add(egui::Slider::new(&mut c, -100..=100).text("Kontraszt"));
+        ui.add(egui::Slider::new(&mut b, -100..=100).text(t("Fényerő")));
+        ui.add(egui::Slider::new(&mut c, -100..=100).text(t("Kontraszt")));
         self.lib.set_adjust(b, c);
         let pending = self.lib.adjust != (0, 0);
         ui.horizontal(|ui| {
-            let apply = if pending { theme::primary_button("Alkalmaz") } else { egui::Button::new("Alkalmaz") };
+            let apply = if pending { theme::primary_button(t("Alkalmaz")) } else { egui::Button::new(t("Alkalmaz")) };
             if ui.add_enabled(pending, apply).clicked() {
                 self.lib.apply_adjust();
             }
-            if ui.add_enabled(pending, egui::Button::new("Mégse")).clicked() {
+            if ui.add_enabled(pending, egui::Button::new(t("Mégse"))).clicked() {
                 self.lib.cancel_adjust();
             }
         });
 
         ui.add_space(14.0);
-        ui.label(RichText::new("Méret").size(theme::SMALL).color(palette::MUTED));
+        ui.label(RichText::new(t("Méret")).size(theme::SMALL).color(palette::MUTED));
         let (mut w, mut h) = self.size;
         egui::Grid::new("ph-size").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-            ui.label("Szélesség");
+            ui.label(t("Szélesség"));
             let rw = ui.add(egui::DragValue::new(&mut w).range(1..=20000).suffix(" px"));
             ui.end_row();
-            ui.label("Magasság");
+            ui.label(t("Magasság"));
             let rh = ui.add(egui::DragValue::new(&mut h).range(1..=20000).suffix(" px"));
             ui.end_row();
             if self.keep_aspect {
@@ -142,17 +151,17 @@ impl PhotoApp {
             }
         });
         self.size = (w, h);
-        ui.checkbox(&mut self.keep_aspect, "Arány megtartása");
-        if ui.add_enabled((w, h) != (iw, ih), egui::Button::new("Átméretezés")).clicked() {
+        ui.checkbox(&mut self.keep_aspect, t("Arány megtartása"));
+        if ui.add_enabled((w, h) != (iw, ih), egui::Button::new(t("Átméretezés"))).clicked() {
             self.lib.resize(w, h);
         }
 
         if let Some(sel) = self.cropping {
             ui.add_space(14.0);
-            ui.label(RichText::new("Vágás").size(theme::SMALL).color(palette::MUTED));
+            ui.label(RichText::new(t("Vágás")).size(theme::SMALL).color(palette::MUTED));
             match sel {
                 None => {
-                    ui.label(RichText::new("Húzz egy téglalapot a képen.").color(palette::MUTED));
+                    ui.label(RichText::new(t("Húzz egy téglalapot a képen.")).color(palette::MUTED));
                 }
                 Some(r) => {
                     let (_, _, cw, ch) = r.pixels(iw, ih);
@@ -160,13 +169,13 @@ impl PhotoApp {
                 }
             }
             ui.horizontal(|ui| {
-                if ui.add_enabled(sel.is_some(), theme::primary_button("Vágás alkalmazása")).clicked() {
+                if ui.add_enabled(sel.is_some(), theme::primary_button(t("Vágás alkalmazása"))).clicked() {
                     if let Some(r) = sel {
                         self.lib.crop(r);
                     }
                     self.cropping = None;
                 }
-                if ui.button("Mégse").clicked() {
+                if ui.button(t("Mégse")).clicked() {
                     self.cropping = None;
                 }
             });
@@ -178,24 +187,24 @@ impl PhotoApp {
         let Some(next) = self.lib.confirm.clone() else { return };
         let name = self.lib.photo.as_ref().map(|p| p.path.rsplit('/').next().unwrap_or(&p.path).to_string()).unwrap_or_default();
         let next_name = next.rsplit('/').next().unwrap_or(&next).to_string();
-        egui::Window::new("Mentetlen változások")
+        egui::Window::new(t("Mentetlen változások"))
             .frame(egui::Frame::window(&ctx.global_style()).fill(palette::PANEL))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(format!("A(z) „{name}” módosításai nincsenek mentve."));
-                ui.label(RichText::new(format!("Mentés -szerk.png néven, mielőtt megnyílik: „{next_name}”?")).color(palette::MUTED));
+                ui.label(tf("A(z) „{0}” módosításai nincsenek mentve.", &[&name]));
+                ui.label(RichText::new(tf("Mentés -szerk.png néven, mielőtt megnyílik: „{0}”?", &[&next_name])).color(palette::MUTED));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.add(theme::primary_button("Mentés")).clicked() {
+                    if ui.add(theme::primary_button(t("Mentés"))).clicked() {
                         self.lib.save_and_open();
                     }
-                    if ui.button("Elvetés").clicked() {
+                    if ui.button(t("Elvetés")).clicked() {
                         self.cropping = None;
                         self.lib.discard_and_open();
                     }
-                    if ui.button("Mégse").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         self.lib.confirm = None;
                     }
                 });
@@ -204,7 +213,7 @@ impl PhotoApp {
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
-        let folder = if self.lib.folder.is_empty() { "Dokumentumok" } else { self.lib.folder.as_str() };
+        let folder = if self.lib.folder.is_empty() { t("Dokumentumok") } else { self.lib.folder.as_str() };
         ui.label(RichText::new(folder).size(theme::SMALL).color(palette::MUTED));
         ui.add_space(2.0);
         let current = self.lib.photo.as_ref().map(|p| p.path.clone());
@@ -219,7 +228,7 @@ impl PhotoApp {
                     }
                 }
                 if self.lib.images.is_empty() && !self.lib.busy() {
-                    ui.label(RichText::new("Nincs kép ebben a mappában.").size(theme::SMALL).color(palette::MUTED));
+                    ui.label(RichText::new(t("Nincs kép ebben a mappában.")).size(theme::SMALL).color(palette::MUTED));
                 }
             });
         });
@@ -243,9 +252,9 @@ impl PhotoApp {
         }
         let Some(photo) = &self.lib.photo else {
             let msg = if self.lib.busy() {
-                "Betöltés…"
+                t("Betöltés…")
             } else {
-                "Nyiss meg egy képet a Megnyitás… gombbal, vagy a Fájlkezelőből dupla kattintással."
+                t("Nyiss meg egy képet a Megnyitás… gombbal, vagy a Fájlkezelőből dupla kattintással.")
             };
             p.text(area.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(theme::BODY), palette::MUTED);
             return;
@@ -304,7 +313,7 @@ impl PhotoApp {
             if let Some(p) = &self.lib.photo {
                 ui.label(RichText::new(&p.path).size(theme::SMALL).color(palette::MUTED));
                 if self.lib.dirty() {
-                    ui.label(RichText::new("módosítva — Ctrl+S").size(theme::SMALL).color(palette::WARN));
+                    ui.label(RichText::new(t("módosítva — Ctrl+S")).size(theme::SMALL).color(palette::WARN));
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -316,6 +325,7 @@ impl PhotoApp {
 
 impl EguiApp for PhotoApp {
     fn new(_ctx: &egui::Context) -> Self {
+        i18n::register(&CATALOGS);
         PhotoApp {
             lib: Library::new(),
             texture: None,
@@ -357,3 +367,14 @@ impl EguiApp for PhotoApp {
 }
 
 fluxos_egui::egui_app!(PhotoApp);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_text_is_translated() {
+        let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+}

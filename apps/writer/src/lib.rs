@@ -8,7 +8,10 @@
 pub mod doc;
 pub mod docx;
 pub mod odt;
+mod pdf;
 
+use fluxos_egui::i18n::{self, Catalog, Lang};
+use fluxos_egui::{t, tf, FileErrorText};
 use doc::{order_key, Align, Block, CellRef, Doc, Edit, Fmt, Img, PStyle, Para, Pos, TableOp, LINE_BREAK};
 use std::collections::HashMap;
 use egui::text::{CCursor, LayoutJob, TextWrapping};
@@ -17,6 +20,13 @@ use fluxos_egui::files::{self, Error, Pending};
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::{sys, EguiApp};
 use std::sync::Arc;
+
+/// Translations of this app's texts (the Hungarian text is the key).
+pub const CATALOGS: [Catalog; 3] = [
+    Catalog { lang: Lang::En, text: include_str!("../lang/en.txt") },
+    Catalog { lang: Lang::De, text: include_str!("../lang/de.txt") },
+    Catalog { lang: Lang::Fr, text: include_str!("../lang/fr.txt") },
+];
 
 /// What the open dialog offers.
 pub const EXTENSIONS: [&str; 2] = ["docx", "odt"];
@@ -47,7 +57,9 @@ const SELECTION: Color32 = Color32::from_rgba_unmultiplied_const(0x5f, 0xa8, 0xd
 const FOUND: Color32 = Color32::from_rgba_unmultiplied_const(0xff, 0xd8, 0x4a, 0x90);
 
 const SIZES: [f32; 12] = [8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 36.0];
-const COLORS: [(&str, Option<u32>); 6] = [("Automatikus", None), ("Piros", Some(0xC00000)), ("Kék", Some(0x1F4E79)), ("Zöld", Some(0x2E7D32)), ("Narancs", Some(0xC55A11)), ("Szürke", Some(0x7F7F7F))];
+fn colors() -> [(&'static str, Option<u32>); 6] {
+    [(t("Automatikus"), None), (t("Piros"), Some(0xC00000)), (t("Kék"), Some(0x1F4E79)), (t("Zöld"), Some(0x2E7D32)), (t("Narancs"), Some(0xC55A11)), (t("Szürke"), Some(0x7F7F7F))]
+}
 const FIND_ID: &str = "writer-find";
 
 /// The family a run is shown with, and whether its bold has to be faked (no bold face).
@@ -90,17 +102,9 @@ fn page_of(y: f32) -> usize {
     (y.max(0.0) / (PAGE_H + PAGE_GAP)) as usize
 }
 
-/// 12345 → "12 345" (Hungarian digit grouping).
+/// 12345 → "12 345" / "12,345" / "12.345" (the interface language's digit grouping).
 fn group(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push('\u{a0}');
-        }
-        out.push(c);
-    }
-    out
+    fluxos_egui::locale::int(i18n::lang(), n as i64)
 }
 
 /// A toolbar toggle: label, tooltip, getter, setter.
@@ -418,11 +422,16 @@ pub struct WriterApp {
     saving: Option<(String, Pending<()>)>,
     saving_as: Option<Pending<String>>,
     after_save: Option<Next>,
+    /// PDF export: the file dialog, then the chosen path (the PDF is made in the
+    /// next frame, which has the egui context), then the write.
+    pdf_dialog: Option<Pending<String>>,
+    pdf_path: Option<String>,
+    pdf_writing: Option<(String, Pending<()>)>,
 }
 
 impl WriterApp {
     fn file_name(&self) -> String {
-        self.file.as_ref().map(|d| d.path.rsplit('/').next().unwrap_or(&d.path).to_string()).unwrap_or_else(|| "Új dokumentum".into())
+        self.file.as_ref().map(|d| d.path.rsplit('/').next().unwrap_or(&d.path).to_string()).unwrap_or_else(|| t("Új dokumentum").into())
     }
 
     fn set_status(&mut self, s: impl Into<String>, error: bool) {
@@ -431,7 +440,7 @@ impl WriterApp {
     }
 
     fn update_title(&mut self) {
-        let t = format!("Dokumentum — {}{}", self.file_name(), if self.doc.dirty { " •" } else { "" });
+        let t = tf("Dokumentum — {0}{1}", &[&self.file_name(), &(if self.doc.dirty { " •" } else { "" })]);
         if t != self.last_title {
             sys::set_title(&t);
             self.last_title = t;
@@ -592,7 +601,7 @@ impl WriterApp {
     /// Ctrl+Enter: the rest starts on a new page.
     pub fn page_break(&mut self) {
         if self.cur.cell.is_some() || self.anchor.cell != self.cur.cell {
-            return self.set_status("Táblázatban nem lehet oldaltörés.", true);
+            return self.set_status(t("Táblázatban nem lehet oldaltörés."), true);
         }
         let p = self.doc.page_break(self.anchor, self.cur);
         self.collapse(p);
@@ -713,7 +722,7 @@ impl WriterApp {
         }
         match self.doc.insert_table(self.cur, rows, cols) {
             Some(p) => self.collapse(p),
-            None => self.set_status("Táblázatba nem lehet táblázatot szúrni.", true),
+            None => self.set_status(t("Táblázatba nem lehet táblázatot szúrni."), true),
         }
     }
 
@@ -755,7 +764,7 @@ impl WriterApp {
         if m.is_empty() {
             let q = self.find.as_ref().map(|f| f.query.clone()).unwrap_or_default();
             if !q.is_empty() {
-                self.set_status(format!("Nincs találat: „{q}”"), true);
+                self.set_status(tf("Nincs találat: „{0}”", &[&q]), true);
             }
             return;
         }
@@ -767,7 +776,7 @@ impl WriterApp {
             m.iter().position(|(a, _)| order_key(*a) >= from_b).unwrap_or(0)
         };
         self.select(m[i].0, m[i].1);
-        self.set_status(format!("{}. találat / {}", i + 1, m.len()), false);
+        self.set_status(tf("{0}. találat / {1}", &[&(i + 1), &m.len()]), false);
     }
 
     /// Replaces the selected match and goes to the next one.
@@ -789,7 +798,7 @@ impl WriterApp {
         let n = self.doc.replace_matches(&m, &with);
         let p = self.doc.clamp(self.cur);
         self.collapse(p);
-        self.set_status(if n == 0 { "Nincs mit cserélni.".to_string() } else { format!("{n} csere") }, false);
+        self.set_status(if n == 0 { t("Nincs mit cserélni.").to_string() } else { tf("{0} csere", &[&n]) }, false);
     }
 
     // --- files ------------------------------------------------------------------
@@ -812,7 +821,7 @@ impl WriterApp {
                 self.file = None;
                 self.show_unsupported = false;
                 self.move_to(Pos::default(), false);
-                self.set_status("Új dokumentum", false);
+                self.set_status(t("Új dokumentum"), false);
             }
         }
     }
@@ -823,7 +832,7 @@ impl WriterApp {
     }
 
     pub fn open(&mut self, path: &str) {
-        self.set_status(format!("Megnyitás: {path}"), false);
+        self.set_status(tf("Megnyitás: {0}", &[&path]), false);
         self.reading = Some((path.to_string(), files::read(path)));
     }
 
@@ -841,7 +850,7 @@ impl WriterApp {
                 self.move_to(p, false);
                 self.set_status("", false);
             }
-            Err(e) => self.set_status(format!("Nem nyitható meg: {e}"), true),
+            Err(e) => self.set_status(tf("Nem nyitható meg: {0}", &[&e]), true),
         }
     }
 
@@ -862,20 +871,45 @@ impl WriterApp {
             Some(f) if !f.unsupported.is_empty() => format!("{stem}-szerk.docx"),
             Some(f) if f.odt => format!("{stem}.docx"),
             Some(_) => n,
-            None => "dokumentum.docx".into(),
+            None => t("dokumentum.docx").into(),
         };
         self.saving_as = Some(files::save_dialog(&name, &SAVE_EXTENSIONS));
+    }
+
+    /// Asks where to save the PDF ("<name>.pdf").
+    pub fn export_pdf(&mut self) {
+        let n = self.file_name();
+        let stem = n.rsplit_once('.').map_or(n.as_str(), |(s, _)| s).to_string();
+        self.pdf_dialog = Some(files::save_dialog(&format!("{stem}.pdf"), &["pdf"]));
+    }
+
+    /// The document as a PDF in the browser's print dialog (`files:export`).
+    pub fn print_pdf(&mut self, ctx: &egui::Context) {
+        let bytes = self.pdf_bytes(ctx);
+        match files::print(&bytes, files::Shown::Pdf) {
+            Ok(()) => self.set_status(t("Nyomtatás: a böngésző nyomtatási ablaka nyílik meg"), false),
+            Err(e) => self.set_status(tf("A nyomtatás nem indítható: {0}", &[&e.text()]), true),
+        }
+    }
+
+    /// Makes the PDF for a chosen path and starts writing it.
+    fn write_pdf(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.pdf_path.take() else { return };
+        let path = if path.to_lowercase().ends_with(".pdf") { path } else { format!("{path}.pdf") };
+        let bytes = self.pdf_bytes(ctx);
+        self.set_status(tf("PDF készül: {0}", &[&path]), false);
+        self.pdf_writing = Some((path.clone(), files::write(&path, &bytes)));
     }
 
     fn write_to(&mut self, path: String) {
         let lower = path.to_lowercase();
         if lower.ends_with(".odt") {
             self.after_save = None;
-            return self.set_status("Az .odt-be mentés még nem támogatott: válassz .docx-et.", true);
+            return self.set_status(t("Az .odt-be mentés még nem támogatott: válassz .docx-et."), true);
         }
         let path = if lower.ends_with(".docx") { path } else { format!("{path}.docx") };
         let bytes = docx::write(&self.doc);
-        self.set_status(format!("Mentés: {path}"), false);
+        self.set_status(tf("Mentés: {0}", &[&path]), false);
         self.saving = Some((path.clone(), files::write(&path, &bytes)));
     }
 
@@ -888,7 +922,7 @@ impl WriterApp {
                 changed = true;
                 match r {
                     Ok(bytes) => self.load(&path, bytes),
-                    Err(e) => self.set_status(format!("{path}: {}", e.message()), true),
+                    Err(e) => self.set_status(format!("{path}: {}", e.text()), true),
                 }
             }
         }
@@ -902,7 +936,7 @@ impl WriterApp {
                     }
                 }
                 Err(Error::Cancelled) => {}
-                Err(e) => self.set_status(e.message(), true),
+                Err(e) => self.set_status(e.text(), true),
             }
         }
         if let Some(r) = self.saving_as.as_mut().and_then(Pending::poll) {
@@ -911,7 +945,27 @@ impl WriterApp {
             match r {
                 Ok(path) => self.write_to(path),
                 Err(Error::Cancelled) => self.after_save = None,
-                Err(e) => self.set_status(e.message(), true),
+                Err(e) => self.set_status(e.text(), true),
+            }
+        }
+        if let Some(r) = self.pdf_dialog.as_mut().and_then(Pending::poll) {
+            self.pdf_dialog = None;
+            changed = true;
+            match r {
+                Ok(path) => self.pdf_path = Some(path),
+                Err(Error::Cancelled) => {}
+                Err(e) => self.set_status(e.text(), true),
+            }
+        }
+        if let Some((path, p)) = self.pdf_writing.as_mut() {
+            if let Some(r) = p.poll() {
+                let path = path.clone();
+                self.pdf_writing = None;
+                changed = true;
+                match r {
+                    Ok(()) => self.set_status(tf("PDF elkészült: {0}", &[&path]), false),
+                    Err(e) => self.set_status(tf("A PDF nem menthető: {0}", &[&e.text()]), true),
+                }
             }
         }
         if let Some((path, p)) = self.saving.as_mut() {
@@ -924,14 +978,14 @@ impl WriterApp {
                         self.doc.dirty = false;
                         self.file = Some(File { path: path.clone(), odt: false, unsupported: Vec::new() });
                         self.show_unsupported = false;
-                        self.set_status(format!("Mentve: {path}"), false);
+                        self.set_status(tf("Mentve: {0}", &[&path]), false);
                         if let Some(n) = self.after_save.take() {
                             self.go(n);
                         }
                     }
                     Err(e) => {
                         self.after_save = None;
-                        self.set_status(format!("Mentési hiba: {}", e.message()), true);
+                        self.set_status(tf("Mentési hiba: {0}", &[&e.text()]), true);
                     }
                 }
             }
@@ -940,7 +994,7 @@ impl WriterApp {
     }
 
     fn busy(&self) -> bool {
-        self.reading.is_some() || self.picking.is_some() || self.saving.is_some() || self.saving_as.is_some() || self.picking_image.is_some() || self.reading_image.is_some()
+        self.reading.is_some() || self.picking.is_some() || self.saving.is_some() || self.saving_as.is_some() || self.picking_image.is_some() || self.reading_image.is_some() || self.pdf_dialog.is_some() || self.pdf_path.is_some() || self.pdf_writing.is_some()
     }
 
     fn poll_images(&mut self) -> bool {
@@ -955,7 +1009,7 @@ impl WriterApp {
                     }
                 }
                 Err(Error::Cancelled) => {}
-                Err(e) => self.set_status(e.message(), true),
+                Err(e) => self.set_status(e.text(), true),
             }
         }
         if let Some((path, p)) = self.reading_image.as_mut() {
@@ -965,7 +1019,7 @@ impl WriterApp {
                 changed = true;
                 match r {
                     Ok(bytes) => self.insert_image_bytes(&path, bytes),
-                    Err(e) => self.set_status(format!("{path}: {}", e.message()), true),
+                    Err(e) => self.set_status(format!("{path}: {}", e.text()), true),
                 }
             }
         }
@@ -986,7 +1040,7 @@ impl WriterApp {
                 self.collapse(p);
                 self.set_status("", false);
             }
-            None => self.set_status(format!("{name}: nem PNG vagy JPEG kép"), true),
+            None => self.set_status(tf("{0}: nem PNG vagy JPEG kép", &[&name]), true),
         }
     }
 
@@ -1366,24 +1420,24 @@ impl WriterApp {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Új").clicked() {
+            if ui.button(t("Új")).clicked() {
                 self.request(Next::New);
             }
-            if ui.button("Megnyitás…").on_hover_text("Ctrl+O").clicked() {
+            if ui.button(t("Megnyitás…")).on_hover_text("Ctrl+O").clicked() {
                 self.request(Next::Pick);
             }
-            let save = if self.doc.dirty { theme::primary_button("Mentés") } else { egui::Button::new("Mentés") };
+            let save = if self.doc.dirty { theme::primary_button(t("Mentés")) } else { egui::Button::new(t("Mentés")) };
             if ui.add(save).on_hover_text("Ctrl+S").clicked() {
                 self.save();
             }
-            if ui.button("Mentés másként…").clicked() {
+            if ui.button(t("Mentés másként…")).clicked() {
                 self.save_as();
             }
             ui.separator();
-            if ui.add_enabled(self.doc.can_undo(), egui::Button::new("Vissza")).on_hover_text("Ctrl+Z").clicked() {
+            if ui.add_enabled(self.doc.can_undo(), egui::Button::new(t("Vissza"))).on_hover_text("Ctrl+Z").clicked() {
                 self.undo();
             }
-            if ui.add_enabled(self.doc.can_redo(), egui::Button::new("Újra")).on_hover_text("Ctrl+Y").clicked() {
+            if ui.add_enabled(self.doc.can_redo(), egui::Button::new(t("Újra"))).on_hover_text("Ctrl+Y").clicked() {
                 self.redo();
             }
             ui.separator();
@@ -1405,10 +1459,10 @@ impl WriterApp {
                 }
             });
             let toggles: [Toggle; 4] = [
-                ("F", "Félkövér (Ctrl+B)", |f| f.bold, |f, v| f.bold = v),
-                ("D", "Dőlt (Ctrl+I)", |f| f.italic, |f, v| f.italic = v),
-                ("A", "Aláhúzott (Ctrl+U)", |f| f.underline, |f, v| f.underline = v),
-                ("Á", "Áthúzott", |f| f.strike, |f, v| f.strike = v),
+                (t("F"), t("Félkövér (Ctrl+B)"), |f| f.bold, |f, v| f.bold = v),
+                (t("D"), t("Dőlt (Ctrl+I)"), |f| f.italic, |f, v| f.italic = v),
+                (t("A"), t("Aláhúzott (Ctrl+U)"), |f| f.underline, |f, v| f.underline = v),
+                (t("Á"), t("Áthúzott"), |f| f.strike, |f, v| f.strike = v),
             ];
             for (i, (label, tip, get, set)) in toggles.into_iter().enumerate() {
                 let mut t = RichText::new(label);
@@ -1423,45 +1477,57 @@ impl WriterApp {
                 }
             }
             let color = self.input_fmt().color;
-            let cname = COLORS.iter().find(|(_, c)| *c == color).map_or("Egyéni", |(n, _)| n);
+            let cname = colors().iter().find(|(_, c)| *c == color).map_or(t("Egyéni"), |(n, _)| n);
             egui::ComboBox::from_id_salt("writer-color").selected_text(cname).width(96.0).show_ui(ui, |ui| {
-                for (name, c) in COLORS {
+                for (name, c) in colors() {
                     if ui.selectable_label(color == c, name).clicked() {
                         self.apply(|f| f.color = c);
                     }
                 }
             });
             ui.separator();
-            for (a, label, tip) in [(Align::Left, "◧", "Balra (Ctrl+L)"), (Align::Center, "▣", "Középre (Ctrl+E)"), (Align::Right, "◨", "Jobbra (Ctrl+R)"), (Align::Justify, "▤", "Sorkizárt (Ctrl+J)")] {
+            for (a, label, tip) in [(Align::Left, "◧", t("Balra (Ctrl+L)")), (Align::Center, "▣", t("Középre (Ctrl+E)")), (Align::Right, "◨", t("Jobbra (Ctrl+R)")), (Align::Justify, "▤", t("Sorkizárt (Ctrl+J)"))] {
                 if ui.add(egui::Button::new(label).selected(align == a)).on_hover_text(tip).clicked() {
                     self.set_align(a);
                 }
             }
             ui.separator();
             self.table_menu(ui);
-            if ui.button("Kép…").on_hover_text("PNG vagy JPEG beszúrása a kurzorhoz").clicked() {
+            if ui.button(t("Kép…")).on_hover_text(t("PNG vagy JPEG beszúrása a kurzorhoz")).clicked() {
                 self.picking_image = Some(files::open_dialog(&IMAGE_EXTENSIONS, false));
             }
-            if ui.add(egui::Button::new("Keresés").selected(self.find.is_some())).on_hover_text("Ctrl+F, csere: Ctrl+H").clicked() {
+            if ui.add(egui::Button::new(t("Keresés")).selected(self.find.is_some())).on_hover_text(t("Ctrl+F, csere: Ctrl+H")).clicked() {
                 if self.find.is_some() {
                     self.find = None;
                 } else {
                     self.open_find(false);
                 }
             }
+            ui.separator();
+            ui.menu_button(t("PDF ▾"), |ui| {
+                if ui.button(t("Exportálás PDF-be…")).on_hover_text(t("A dokumentum úgy, ahogy a lapokon látszik")).clicked() {
+                    self.export_pdf();
+                    ui.close();
+                }
+                if ui.button(t("Nyomtatás…")).on_hover_text(t("PDF-ként a böngésző nyomtatási ablakában")).clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.print_pdf(&ctx);
+                    ui.close();
+                }
+            });
         });
     }
 
     fn table_menu(&mut self, ui: &mut egui::Ui) {
         let in_table = self.cur.cell.is_some();
-        ui.menu_button("Táblázat", |ui| {
+        ui.menu_button(t("Táblázat"), |ui| {
             ui.add_enabled_ui(!in_table, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.new_table.0).range(1..=50).suffix(" sor"));
+                    ui.add(egui::DragValue::new(&mut self.new_table.0).range(1..=50).suffix(t(" sor")));
                     ui.label("×");
-                    ui.add(egui::DragValue::new(&mut self.new_table.1).range(1..=20).suffix(" oszlop"));
+                    ui.add(egui::DragValue::new(&mut self.new_table.1).range(1..=20).suffix(t(" oszlop")));
                 });
-                if ui.button("Táblázat beszúrása").clicked() {
+                if ui.button(t("Táblázat beszúrása")).clicked() {
                     let (r, c) = self.new_table;
                     self.insert_table(r, c);
                     ui.close();
@@ -1469,13 +1535,13 @@ impl WriterApp {
             });
             ui.separator();
             let ops = [
-                (TableOp::RowAbove, "Sor beszúrása fölé"),
-                (TableOp::RowBelow, "Sor beszúrása alá"),
-                (TableOp::ColLeft, "Oszlop beszúrása balra"),
-                (TableOp::ColRight, "Oszlop beszúrása jobbra"),
-                (TableOp::DelRow, "Sor törlése"),
-                (TableOp::DelCol, "Oszlop törlése"),
-                (TableOp::DelTable, "Táblázat törlése"),
+                (TableOp::RowAbove, t("Sor beszúrása fölé")),
+                (TableOp::RowBelow, t("Sor beszúrása alá")),
+                (TableOp::ColLeft, t("Oszlop beszúrása balra")),
+                (TableOp::ColRight, t("Oszlop beszúrása jobbra")),
+                (TableOp::DelRow, t("Sor törlése")),
+                (TableOp::DelCol, t("Oszlop törlése")),
+                (TableOp::DelTable, t("Táblázat törlése")),
             ];
             for (i, (op, label)) in ops.into_iter().enumerate() {
                 if i == 4 {
@@ -1494,7 +1560,7 @@ impl WriterApp {
         let Some(f) = self.find.as_mut() else { return };
         let (mut next, mut prev, mut one, mut all, mut close) = (false, false, false, false, false);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Keresés").color(palette::MUTED));
+            ui.label(RichText::new(t("Keresés")).color(palette::MUTED));
             let r = ui.add(egui::TextEdit::singleline(&mut f.query).id_salt(FIND_ID).desired_width(220.0).hint_text("szöveg…"));
             if std::mem::take(&mut f.focus) {
                 r.request_focus();
@@ -1510,15 +1576,15 @@ impl WriterApp {
             if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                 close = true;
             }
-            let count = if f.query.is_empty() { String::new() } else if n == 0 { "nincs találat".into() } else { format!("{n} találat") };
+            let count = if f.query.is_empty() { String::new() } else if n == 0 { t("nincs találat").into() } else { tf("{0} találat", &[&n]) };
             ui.label(RichText::new(count).size(theme::SMALL).color(if n == 0 && !f.query.is_empty() { palette::DANGER } else { palette::MUTED }));
-            prev |= ui.button("↑").on_hover_text("Előző (Shift+Enter)").clicked();
-            next |= ui.button("↓").on_hover_text("Következő (Enter)").clicked();
-            ui.checkbox(&mut f.replace, "Csere");
+            prev |= ui.button("↑").on_hover_text(t("Előző (Shift+Enter)")).clicked();
+            next |= ui.button("↓").on_hover_text(t("Következő (Enter)")).clicked();
+            ui.checkbox(&mut f.replace, t("Csere"));
             if f.replace {
-                ui.add(egui::TextEdit::singleline(&mut f.with).desired_width(180.0).hint_text("erre…"));
-                one = ui.button("Csere").clicked();
-                all = ui.button("Mindet").clicked();
+                ui.add(egui::TextEdit::singleline(&mut f.with).desired_width(180.0).hint_text(t("erre…")));
+                one = ui.button(t("Csere")).clicked();
+                all = ui.button(t("Mindet")).clicked();
             }
             ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                 close |= ui.small_button("×").clicked();
@@ -1705,7 +1771,7 @@ impl WriterApp {
                     }
                     None => {
                         ui.painter().rect_filled(r, 0.0, Color32::from_gray(225));
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, "kép", FontId::proportional(12.0), GRID);
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, t("kép"), FontId::proportional(12.0), GRID);
                     }
                 }
                 if sel {
@@ -1764,21 +1830,21 @@ impl WriterApp {
         let Some(Ask::Discard(next)) = self.ask.take() else { return };
         let frame = egui::Frame::window(&ctx.global_style()).fill(palette::PANEL);
         let mut keep = true;
-        egui::Window::new("Mentetlen változások").frame(frame).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
-            ui.label(format!("A(z) „{}” módosításai nincsenek mentve.", self.file_name()));
+        egui::Window::new(t("Mentetlen változások")).frame(frame).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+            ui.label(tf("A(z) „{0}” módosításai nincsenek mentve.", &[&self.file_name()]));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.add(theme::primary_button("Mentés")).clicked() {
+                if ui.add(theme::primary_button(t("Mentés"))).clicked() {
                     self.after_save = Some(next.clone());
                     self.save();
                     keep = false;
                 }
-                if ui.button("Elvetés").clicked() {
+                if ui.button(t("Elvetés")).clicked() {
                     self.doc.dirty = false;
                     self.go(next.clone());
                     keep = false;
                 }
-                if ui.button("Mégse").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                if ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                     keep = false;
                 }
             });
@@ -1814,6 +1880,7 @@ impl PosOrder for Pos {
 
 impl EguiApp for WriterApp {
     fn new(ctx: &egui::Context) -> Self {
+        i18n::register(&CATALOGS);
         let doc_fonts = fluxos_egui::fonts::with_document_fonts(ctx);
         WriterApp {
             doc_fonts,
@@ -1847,6 +1914,9 @@ impl EguiApp for WriterApp {
             picking: None,
             saving: None,
             saving_as: None,
+            pdf_dialog: None,
+            pdf_path: None,
+            pdf_writing: None,
             after_save: None,
         }
     }
@@ -1860,6 +1930,7 @@ impl EguiApp for WriterApp {
         if self.poll_files() | self.poll_images() || self.busy() {
             ctx.request_repaint();
         }
+        self.write_pdf(&ctx);
         if self.ask.is_none() {
             self.keys(&ctx);
         }
@@ -1880,16 +1951,13 @@ impl EguiApp for WriterApp {
             if let Some(f) = &self.file {
                 let mut msg = String::new();
                 if !f.unsupported.is_empty() {
-                    msg = format!(
-                        "A fájlban olyan elemek vannak, amiket a Dokumentum még nem kezel: {}. Mentéskor ezek elvesznének, ezért a mentés új néven történik.",
-                        f.unsupported.join(", ")
-                    );
+                    msg = tf("A fájlban olyan elemek vannak, amiket a Dokumentum még nem kezel: {0}. Mentéskor ezek elvesznének, ezért a mentés új néven történik.", &[&(f.unsupported.join(", "))]);
                 }
                 if f.odt {
                     if !msg.is_empty() {
                         msg.push(' ');
                     }
-                    msg.push_str("Az .odt fájlt a Dokumentum be tudja olvasni, menteni .docx-be tud.");
+                    msg.push_str(t("Az .odt fájlt a Dokumentum be tudja olvasni, menteni .docx-be tud."));
                 }
                 egui::Panel::top("writer-warn").frame(egui::Frame::new().fill(Color32::from_rgb(0x4a, 0x3b, 0x1c)).inner_margin(6.0)).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1917,13 +1985,13 @@ impl EguiApp for WriterApp {
                 }
                 let page = self.caret(self.cur).map_or(0, |c| page_of(c.center().y));
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut text = format!("{}. oldal / {}  ·  ", page + 1, self.pages);
+                    let mut text = tf("{0}. oldal / {1}", &[&(page + 1), &self.pages]) + "  ·  ";
                     match sel {
-                        Some((w, c)) => text.push_str(&format!("{} / {} szó, {} karakter kijelölve", group(w), group(words), group(c))),
-                        None => text.push_str(&format!("{} szó, {} karakter", group(words), group(chars))),
+                        Some((w, c)) => text.push_str(&tf("{0} / {1} szó, {2} karakter kijelölve", &[&group(w), &group(words), &group(c)])),
+                        None => text.push_str(&tf("{0} szó, {1} karakter", &[&group(words), &group(chars)])),
                     }
                     if let Some(c) = self.cur.cell {
-                        text = format!("Táblázat: {}. sor, {}. oszlop  ·  {text}", c.row + 1, c.col + 1);
+                        text = tf("Táblázat: {0}. sor, {1}. oszlop  ·  {2}", &[&(c.row + 1), &(c.col + 1), &text]);
                     }
                     ui.label(RichText::new(text).size(theme::SMALL).color(palette::MUTED));
                 });
@@ -1939,6 +2007,49 @@ fluxos_egui::egui_app!(WriterApp);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_text_is_translated() {
+        let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn pdf_export_has_every_page() {
+        let ctx = fluxos_egui::new_context();
+        let mut a = WriterApp::new(&ctx);
+        a.toggle(|f| f.underline, |f, v| f.underline = v);
+        a.insert("Aláhúzott őű");
+        a.toggle(|f| f.underline, |f, v| f.underline = v);
+        a.toggle(|f| f.strike, |f, v| f.strike = v);
+        a.insert(" áthúzott");
+        a.enter();
+        for i in 0..70 {
+            a.insert(&format!("{i}. sor"));
+            a.enter();
+        }
+        let bytes = a.pdf_bytes(&ctx);
+        assert!(bytes.starts_with(b"%PDF-"));
+        let pages = bytes.windows(12).filter(|w| w.starts_with(b"/Type /Page") && w[11] != b's').count();
+        assert!(a.pages >= 2);
+        assert_eq!(pages, a.pages, "one PDF page per page on screen");
+        std::fs::write(std::env::temp_dir().join("fluxos-writer-test.pdf"), &bytes).ok();
+    }
+
+    #[test]
+    fn print_opens_the_pdf_in_the_browser() {
+        let ctx = fluxos_egui::new_context();
+        let mut a = WriterApp::new(&ctx);
+        a.insert("Nyomtatandó");
+        a.print_pdf(&ctx);
+        let shown = fluxos_egui::sys::test_shown();
+        assert_eq!(shown.len(), 1);
+        assert_eq!((shown[0].0.as_str(), shown[0].1), ("application/pdf", true));
+        fluxos_egui::sys::test_export_denied(true);
+        a.print_pdf(&ctx);
+        assert!(a.status_error, "without files:export the status says so");
+        fluxos_egui::sys::test_export_denied(false);
+    }
 
     fn app() -> WriterApp {
         WriterApp::new(&egui::Context::default())

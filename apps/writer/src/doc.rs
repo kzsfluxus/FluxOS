@@ -5,6 +5,7 @@
 //! "replace a range" or "restyle a range" operation, so undo only has to store
 //! the paragraphs as they were before (typing is merged into one step).
 
+use fluxos_egui::t;
 use std::sync::Arc;
 
 /// Character formatting of a run.
@@ -89,13 +90,13 @@ impl PStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            PStyle::Normal => "Normál",
-            PStyle::Title => "Cím",
-            PStyle::Heading(1) => "Címsor 1",
-            PStyle::Heading(2) => "Címsor 2",
-            PStyle::Heading(_) => "Címsor 3",
-            PStyle::Bullet => "Felsorolás",
-            PStyle::Number => "Számozott lista",
+            PStyle::Normal => t("Normál"),
+            PStyle::Title => t("Cím"),
+            PStyle::Heading(1) => t("Címsor 1"),
+            PStyle::Heading(2) => t("Címsor 2"),
+            PStyle::Heading(_) => t("Címsor 3"),
+            PStyle::Bullet => t("Felsorolás"),
+            PStyle::Number => t("Számozott lista"),
         }
     }
 

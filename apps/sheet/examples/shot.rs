@@ -16,6 +16,10 @@ fn save(r: &Renderer, path: PathBuf) {
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
+    // FLUXOS_LANG=de renders the shots in that language: it goes into the system settings, as on a drive.
+    if let Ok(lang) = std::env::var("FLUXOS_LANG") {
+        fluxos_egui::sys::test_put_system("settings.json", Some(format!("{{\"lang\": \"{lang}\"}}").as_bytes()));
+    }
     let ctx = fluxos_egui::new_context();
     let mut app = SheetApp::new(&ctx);
     let bytes = std::fs::read(format!("{}/../../office/tests/fixtures/sample.xlsx", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -31,6 +35,7 @@ fn main() {
     };
     frames(&mut r, &mut app, 6);
     save(&r, out.join("sheet.png"));
+    std::fs::write(out.join("sheet.pdf"), app.pdf_bytes(&r.ctx.clone()).unwrap()).unwrap();
     let ods = std::fs::read(format!("{}/../../office/tests/fixtures/rich.ods", env!("CARGO_MANIFEST_DIR"))).unwrap();
     app.load("Dokumentumok/összetett.ods", ods);
     app.move_to(1, 3, false);
@@ -55,4 +60,5 @@ fn main() {
     app.move_to(9, 95, false);
     frames(&mut r, &mut app, 8);
     save(&r, out.join("sheet-frozen.png"));
+    std::fs::write(out.join("sheet-frozen.pdf"), app.pdf_bytes(&r.ctx.clone()).unwrap()).unwrap();
 }

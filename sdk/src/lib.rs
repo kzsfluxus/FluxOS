@@ -22,6 +22,7 @@ pub mod canvas;
 pub mod files;
 pub mod fs;
 pub mod input;
+pub mod settings;
 pub mod sys;
 pub mod theme;
 pub mod time;

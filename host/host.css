@@ -141,3 +141,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .toast-title { font-size: 15px; margin-top: 4px; }
 .toast-body { font-size: 13px; color: #9aa3ae; margin-top: 2px; }
 @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Hidden frame that prints a PDF (files:export, browser_show with print). */
+.print-frame { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
+.toast-body a { color: #8fc6ea; }

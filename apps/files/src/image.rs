@@ -1,5 +1,7 @@
 //! PNG/JPEG decoding for previews (to RGBA8).
 
+use fluxos_egui::t;
+
 pub fn decode(data: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
     if data.starts_with(&[0x89, b'P', b'N', b'G']) {
         let mut dec = png::Decoder::new(data);
@@ -14,13 +16,13 @@ pub fn decode(data: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
             png::ColorType::Rgb => src.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
             png::ColorType::Grayscale => src.iter().flat_map(|&g| [g, g, g, 255]).collect(),
             png::ColorType::GrayscaleAlpha => src.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-            png::ColorType::Indexed => return Err("palettás PNG".into()),
+            png::ColorType::Indexed => return Err(t("palettás PNG").into()),
         };
         Ok((w, h, rgba))
     } else if data.starts_with(&[0xFF, 0xD8]) {
         let mut dec = jpeg_decoder::Decoder::new(data);
         let px = dec.decode().map_err(|e| e.to_string())?;
-        let info = dec.info().ok_or("hiányzó JPEG fejléc")?;
+        let info = dec.info().ok_or(t("hiányzó JPEG fejléc"))?;
         let rgba = match info.pixel_format {
             jpeg_decoder::PixelFormat::RGB24 => px.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
             jpeg_decoder::PixelFormat::L8 => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
@@ -36,6 +38,6 @@ pub fn decode(data: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
         };
         Ok((info.width as usize, info.height as usize, rgba))
     } else {
-        Err("ismeretlen képformátum".into())
+        Err(t("ismeretlen képformátum").into())
     }
 }

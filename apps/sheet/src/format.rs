@@ -1,9 +1,12 @@
 //! Number formats (display) and reading what the user types into a cell,
-//! in the Hungarian style: decimal comma, space as thousands separator,
-//! "2026. 12. 11." dates, "Ft" currency.
+//! in the style of the interface language (`Locale`): decimal mark, thousands
+//! separator and dates ("2026. 12. 11.", "11/12/2026", "11.12.2026"); the
+//! currency format is "Ft" in all of them.
 
 use crate::eval::{civil_from_serial, date_serial, parse_number_text, Value};
 use crate::formula::{fmt_general, Locale};
+use fluxos_egui::locale;
+use fluxos_egui::time::Date;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum NumFmt {
@@ -59,17 +62,10 @@ impl NumFmt {
     }
 }
 
-/// "1234567,5" → "1 234 567,5" (non-breaking spaces between groups).
-fn group(int_part: &str) -> String {
+/// "1234567" → "1 234 567" / "1,234,567" / "1.234.567" (the locale's grouping).
+fn group(int_part: &str, loc: &Locale) -> String {
     let (sign, digits) = int_part.strip_prefix('-').map_or(("", int_part), |d| ("-", d));
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push('\u{a0}');
-        }
-        out.push(ch);
-    }
-    format!("{sign}{out}")
+    format!("{sign}{}", locale::group_digits(loc.lang, digits))
 }
 
 fn fixed(n: f64, decimals: u8, grouping: bool, loc: &Locale) -> String {
@@ -80,7 +76,7 @@ fn fixed(n: f64, decimals: u8, grouping: bool, loc: &Locale) -> String {
     let s = format!("{:.*}", decimals as usize, rounded);
     let (int, frac) = s.split_once('.').map_or((s.as_str(), ""), |(i, f)| (i, f));
     let int = if int == "-0" { "0" } else { int };
-    let int = if grouping { group(int) } else { int.to_string() };
+    let int = if grouping { group(int, loc) } else { int.to_string() };
     if frac.is_empty() {
         int
     } else {
@@ -88,9 +84,9 @@ fn fixed(n: f64, decimals: u8, grouping: bool, loc: &Locale) -> String {
     }
 }
 
-pub fn fmt_date(serial: f64) -> String {
+pub fn fmt_date(serial: f64, loc: &Locale) -> String {
     let (y, m, d) = civil_from_serial(serial);
-    format!("{y}. {m:02}. {d:02}.")
+    locale::date_numeric(loc.lang, Date::new(y, m, d))
 }
 
 /// How a value shows in a cell.
@@ -112,10 +108,10 @@ pub fn display(v: &Value, f: &NumFmt, loc: &Locale) -> String {
             NumFmt::Fixed { decimals, grouping } => fixed(*n, *decimals, *grouping, loc),
             NumFmt::Percent { decimals } => format!("{}%", fixed(n * 100.0, *decimals, false, loc)),
             NumFmt::Currency { decimals } => format!("{}\u{a0}Ft", fixed(*n, *decimals, true, loc)),
-            NumFmt::Date => fmt_date(*n),
+            NumFmt::Date => fmt_date(*n, loc),
             NumFmt::DateTime => {
                 let mins = ((n - n.floor()) * 1440.0).round() as u32;
-                format!("{} {:02}:{:02}", fmt_date(*n), mins / 60 % 24, mins % 60)
+                format!("{} {:02}:{:02}", fmt_date(*n, loc), mins / 60 % 24, mins % 60)
             }
         },
     }
@@ -138,7 +134,7 @@ pub fn parse_input(s: &str, loc: &Locale) -> (Value, Option<NumFmt>) {
     if up == loc.false_word || up == "FALSE" {
         return (Value::Bool(false), None);
     }
-    let decimals = |num: &str| num.rsplit_once([',', '.']).map_or(0, |(_, f)| f.len().min(10) as u8);
+    let decimals = |num: &str| num.rsplit_once(loc.decimal).map_or(0, |(_, f)| f.len().min(10) as u8);
     if let Some(p) = t.strip_suffix('%') {
         if let Some(n) = parse_local_number(p.trim(), loc) {
             return (Value::Num(n / 100.0), Some(NumFmt::Percent { decimals: decimals(p.trim()) }));
@@ -153,20 +149,22 @@ pub fn parse_input(s: &str, loc: &Locale) -> (Value, Option<NumFmt>) {
     if let Some(n) = parse_local_number(t, loc) {
         return (Value::Num(n), None);
     }
-    if let Some(serial) = parse_date(t) {
+    if let Some(serial) = parse_local_date(t, loc) {
         return (Value::Num(serial), Some(NumFmt::Date));
     }
     (Value::Text(s.to_string()), None)
 }
 
-/// "1 234,5", "-3", "0,25" (in Hungarian; "." is not a decimal point there).
-/// A space only groups thousands ("1 234 567"); anything else with spaces, such
+/// "1 234,5", "-3", "0,25" (in Hungarian; "." is not a decimal point there;
+/// in English "1,234.5", in German "1.234,5").
+/// A space, or the locale's own separator, only groups thousands ("1 234 567"); anything else with spaces, such
 /// as a phone number ("+36 30 123 4567"), is text. So is a whole number with a
 /// leading zero ("0042", "06301234567"): it is a code, and the zero would be lost.
 fn parse_local_number(t: &str, loc: &Locale) -> Option<f64> {
     let unsigned = t.strip_prefix(['-', '+']).unwrap_or(t);
     let int_part = unsigned.split(loc.decimal).next().unwrap_or("");
-    let groups: Vec<&str> = int_part.split([' ', '\u{a0}']).collect();
+    let is_group = |c: char| c == ' ' || c == '\u{a0}' || c == '\u{202f}' || c == locale::group(loc.lang);
+    let groups: Vec<&str> = int_part.split(is_group).collect();
     if groups.len() > 1 && !(matches!(groups[0].len(), 1..=3) && groups[1..].iter().all(|g| g.len() == 3)) {
         return None;
     }
@@ -174,7 +172,7 @@ fn parse_local_number(t: &str, loc: &Locale) -> Option<f64> {
     if digits.len() > 1 && digits.starts_with('0') {
         return None;
     }
-    let cleaned: String = t.chars().filter(|c| *c != ' ' && *c != '\u{a0}').collect();
+    let cleaned: String = t.chars().filter(|c| !is_group(*c)).collect();
     let ok = !cleaned.is_empty()
         && cleaned.chars().enumerate().all(|(i, c)| c.is_ascii_digit() || c == loc.decimal || (i == 0 && (c == '-' || c == '+')))
         && cleaned.chars().filter(|c| *c == loc.decimal).count() <= 1
@@ -183,6 +181,15 @@ fn parse_local_number(t: &str, loc: &Locale) -> Option<f64> {
         return None;
     }
     parse_number_text(&cleaned.replace(loc.decimal, "."))
+}
+
+/// A date in the locale's numeric form ("11/12/2026", "11.12.2026"), or as
+/// [`parse_date`] reads it, → date serial.
+pub fn parse_local_date(t: &str, loc: &Locale) -> Option<f64> {
+    match locale::parse_date(loc.lang, t) {
+        Some(d) if d.year >= 1900 => Some(date_serial(d.year, d.month, d.day)),
+        _ => parse_date(t),
+    }
 }
 
 /// "2026.12.11.", "2026. 12. 11.", "2026-12-11" → date serial.
@@ -205,7 +212,31 @@ pub fn parse_date(t: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formula::HU;
+    use crate::formula::{DE, EN, FR, HU};
+
+    #[test]
+    fn other_languages_read_and_show_their_own_forms() {
+        assert_eq!(parse_input("1,234.5", &EN), (Value::Num(1234.5), None));
+        assert_eq!(parse_input("1,5", &EN).0, Value::Text("1,5".into()), "a comma is not an English decimal mark");
+        assert_eq!(parse_input("12.5%", &EN), (Value::Num(0.125), Some(NumFmt::Percent { decimals: 1 })));
+        assert_eq!(parse_input("11/12/2026", &EN), (Value::Num(46367.0), Some(NumFmt::Date)));
+        assert_eq!(parse_input("1.234,5", &DE).0, Value::Num(1234.5));
+        assert_eq!(parse_input("11.12.2026", &DE), (Value::Num(46367.0), Some(NumFmt::Date)));
+        assert_eq!(parse_input("2026-12-11", &DE).0, Value::Num(46367.0), "ISO works everywhere");
+        assert_eq!(parse_input("wahr", &DE).0, Value::Bool(true));
+        assert_eq!(parse_input("1 234,5", &FR).0, Value::Num(1234.5));
+        assert_eq!(parse_input("+36 30 123 4567", &DE).0, Value::Text("+36 30 123 4567".into()));
+        let n = Value::Num(1234567.891);
+        let grouped = NumFmt::Fixed { decimals: 2, grouping: true };
+        assert_eq!(display(&n, &grouped, &EN), "1,234,567.89");
+        assert_eq!(display(&n, &grouped, &DE), "1.234.567,89");
+        assert_eq!(display(&n, &grouped, &FR), "1\u{202f}234\u{202f}567,89");
+        assert_eq!(display(&n, &NumFmt::General, &EN), "1234567.891");
+        assert_eq!(display(&Value::Num(46367.75), &NumFmt::DateTime, &EN), "11/12/2026 18:00");
+        assert_eq!(display(&Value::Num(46367.0), &NumFmt::Date, &DE), "11.12.2026");
+        assert_eq!(display(&Value::Bool(true), &NumFmt::General, &FR), "VRAI");
+        assert_eq!(display(&Value::Err(crate::formula::ErrKind::Value), &NumFmt::General, &DE), "#WERT!");
+    }
 
     #[test]
     fn typed_entries() {

@@ -1,10 +1,11 @@
 {
   "id": "files",
   "name": "Fájlkezelő",
+  "names": { "en": "Files", "de": "Dateien", "fr": "Fichiers" },
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,
   "entry": "app.wasm",
   "window": { "width": 960, "height": 580 },
-  "permissions": ["files:manage"]
+  "permissions": ["files:manage", "files:export"]
 }

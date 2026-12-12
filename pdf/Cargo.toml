@@ -1,0 +1,16 @@
+[package]
+name = "fluxos-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Shared PDF writer: pages with positioned glyphs (embedded, subset TrueType
+# fonts), lines, rectangles and JPEG/PNG pictures.
+[dependencies]
+pdf-writer = "0.15"
+subsetter = "0.2"
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
+miniz_oxide = "0.8"
+
+[lints]
+workspace = true

@@ -1,8 +1,8 @@
 //! Táblázat — spreadsheet (egui, ABI v2).
 //!
 //! Opens .xlsx, .ods and .csv, saves .xlsx and .csv (see [`xlsx`], [`ods`],
-//! [`csv`]); formulas are shown and typed in
-//! Hungarian (see [`formula::HU`]). The grid is drawn by hand and only the
+//! [`csv`]); formulas, numbers and dates are shown and typed in the interface
+//! language (see [`formula::for_lang`]; English names are always accepted). The grid is drawn by hand and only the
 //! visible part is painted, so large sheets stay smooth.
 
 pub mod book;
@@ -12,8 +12,11 @@ pub mod eval;
 pub mod format;
 pub mod formula;
 pub mod ods;
+pub mod pdf;
 pub mod xlsx;
 
+use fluxos_egui::i18n::{self, Catalog, Lang};
+use fluxos_egui::{t, tf, FileErrorText};
 use book::{Clip, Dir, HAlign, Sheet, Style, Workbook, ROW_H};
 use egui::{Align, Align2, Color32, FontId, Key, Layout, Modifiers, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use eval::Value;
@@ -21,7 +24,14 @@ use fluxos_egui::files::{self, Error, Pending};
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::{sys, time, EguiApp};
 use format::NumFmt;
-use formula::{col_name, Locale, HU};
+use formula::{col_name, Locale};
+
+/// Translations of this app's texts (the Hungarian text is the key).
+pub const CATALOGS: [Catalog; 3] = [
+    Catalog { lang: Lang::En, text: include_str!("../lang/en.txt") },
+    Catalog { lang: Lang::De, text: include_str!("../lang/de.txt") },
+    Catalog { lang: Lang::Fr, text: include_str!("../lang/fr.txt") },
+];
 
 /// What the open dialog offers.
 pub const EXTENSIONS: [&str; 3] = ["xlsx", "ods", "csv"];
@@ -30,28 +40,32 @@ pub const SAVE_EXTENSIONS: [&str; 2] = ["xlsx", "csv"];
 const HEAD_W: f32 = 52.0;
 const HEAD_H: f32 = 24.0;
 const FONT: f32 = 14.0;
+/// Liberation Sans 10 pt, LibreOffice Calc's default cell font (wider than the system font at 14 px).
+const DOC_FONT: f32 = 10.0 * 96.0 / 72.0;
 const EDITOR_ID: &str = "sheet-cell-editor";
 const BAR_ID: &str = "sheet-formula-bar";
 
-const FILLS: [(&str, Option<u32>); 7] = [
-    ("Nincs", None),
-    ("Sárga", Some(0xFFF2B3)),
-    ("Zöld", Some(0xD5ECD4)),
-    ("Kék", Some(0xD6E6F5)),
-    ("Piros", Some(0xF6D2D0)),
-    ("Narancs", Some(0xFBE0C3)),
-    ("Szürke", Some(0xE4E4E4)),
-];
+fn fills() -> [(&'static str, Option<u32>); 7] {
+    [
+        (t("Nincs"), None),
+        (t("Sárga"), Some(0xFFF2B3)),
+        (t("Zöld"), Some(0xD5ECD4)),
+        (t("Kék"), Some(0xD6E6F5)),
+        (t("Piros"), Some(0xF6D2D0)),
+        (t("Narancs"), Some(0xFBE0C3)),
+        (t("Szürke"), Some(0xE4E4E4)),
+    ]
+}
 
 fn numfmt_label(f: &NumFmt) -> &'static str {
     match f {
-        NumFmt::General | NumFmt::Custom(_) => "Általános",
-        NumFmt::Fixed { grouping: false, .. } => "Szám",
-        NumFmt::Fixed { grouping: true, .. } => "Ezres tagolás",
-        NumFmt::Percent { .. } => "Százalék",
-        NumFmt::Currency { .. } => "Pénznem (Ft)",
-        NumFmt::Date => "Dátum",
-        NumFmt::DateTime => "Dátum és idő",
+        NumFmt::General | NumFmt::Custom(_) => t("Általános"),
+        NumFmt::Fixed { grouping: false, .. } => t("Szám"),
+        NumFmt::Fixed { grouping: true, .. } => t("Ezres tagolás"),
+        NumFmt::Percent { .. } => t("Százalék"),
+        NumFmt::Currency { .. } => t("Pénznem (Ft)"),
+        NumFmt::Date => t("Dátum"),
+        NumFmt::DateTime => t("Dátum és idő"),
     }
 }
 
@@ -116,6 +130,9 @@ enum Next {
 pub struct SheetApp {
     pub book: Workbook,
     loc: &'static Locale,
+    /// The Liberation document fonts are loaded: cells use Liberation Sans (the
+    /// size of Arial) with a real bold; without them, the system font, bold drawn twice.
+    doc_fonts: bool,
     pub sheet: usize,
     /// Cursor cell.
     pub cur: (u32, u32),
@@ -138,10 +155,36 @@ pub struct SheetApp {
     picking: Option<Pending<Vec<String>>>,
     saving: Option<(String, Pending<()>)>,
     saving_as: Option<Pending<String>>,
+    /// PDF export: the file dialog, then the chosen path (the PDF is made in the
+    /// next frame, which has the egui context), then the write.
+    pdf_dialog: Option<Pending<String>>,
+    pdf_path: Option<String>,
+    pdf_writing: Option<(String, Pending<()>)>,
     after_save: Option<Next>,
 }
 
+/// Where text sits in a cell: as set, or by the value (numbers right, booleans and errors centred).
+fn cell_align(a: HAlign, v: &Value) -> Align {
+    match (a, v) {
+        (HAlign::Left, _) => Align::Min,
+        (HAlign::Center, _) => Align::Center,
+        (HAlign::Right, _) => Align::Max,
+        (HAlign::General, Value::Num(_)) => Align::Max,
+        (HAlign::General, Value::Bool(_) | Value::Err(_)) => Align::Center,
+        _ => Align::Min,
+    }
+}
+
 impl SheetApp {
+    /// The font of cell text.
+    fn cell_font(&self, bold: bool) -> FontId {
+        match (self.doc_fonts, bold) {
+            (true, false) => FontId::new(DOC_FONT, egui::FontFamily::Name("doc-sans".into())),
+            (true, true) => FontId::new(DOC_FONT, egui::FontFamily::Name("doc-sans-bold".into())),
+            (false, _) => FontId::proportional(FONT),
+        }
+    }
+
     fn sel(&self) -> (u32, u32, u32, u32) {
         let (a, b) = (self.cur, self.anchor);
         (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
@@ -152,7 +195,7 @@ impl SheetApp {
     }
 
     fn file_name(&self) -> String {
-        self.doc.as_ref().map(|d| d.path.rsplit('/').next().unwrap_or(&d.path).to_string()).unwrap_or_else(|| "Új munkafüzet".into())
+        self.doc.as_ref().map(|d| d.path.rsplit('/').next().unwrap_or(&d.path).to_string()).unwrap_or_else(|| t("Új munkafüzet").into())
     }
 
     fn set_status(&mut self, s: impl Into<String>, error: bool) {
@@ -161,7 +204,7 @@ impl SheetApp {
     }
 
     fn update_title(&mut self) {
-        let t = format!("Táblázat — {}{}", self.file_name(), if self.book.dirty { " •" } else { "" });
+        let t = tf("Táblázat — {0}{1}", &[&self.file_name(), &(if self.book.dirty { " •" } else { "" })]);
         if t != self.last_title {
             sys::set_title(&t);
             self.last_title = t;
@@ -198,7 +241,7 @@ impl SheetApp {
                 true
             }
             Err(msg) => {
-                self.set_status(format!("Hibás képlet: {msg}"), true);
+                self.set_status(tf("Hibás képlet: {0}", &[&msg]), true);
                 self.edit = Some(Edit { focus: true, ..e });
                 false
             }
@@ -216,7 +259,7 @@ impl SheetApp {
     fn copy(&mut self, ctx: &egui::Context) {
         let (c0, r0, c1, r1) = self.sel();
         if (r1 - r0) as u64 * (c1 - c0) as u64 > 1_000_000 {
-            self.set_status("Túl nagy kijelölés a másoláshoz.", true);
+            self.set_status(t("Túl nagy kijelölés a másoláshoz."), true);
             return;
         }
         let tsv = self.selection_tsv();
@@ -288,15 +331,15 @@ impl SheetApp {
         let header = self.book.looks_like_header(self.sheet, block);
         let first = if header { block.1 + 1 } else { block.1 };
         if first >= block.3 {
-            return self.set_status("Nincs mit rendezni: jelölj ki legalább két sort.", true);
+            return self.set_status(t("Nincs mit rendezni: jelölj ki legalább két sort."), true);
         }
         self.book.sort_rows(self.sheet, (block.0, first, block.2, block.3), key, descending);
         self.anchor = (block.0, first);
         self.cur = (key, block.3);
         let range = format!("{}{}:{}{}", col_name(block.0), first + 1, col_name(block.2), block.3 + 1);
-        let way = if descending { "csökkenő" } else { "növekvő" };
-        let head = if header { format!(", a(z) {}. sor fejléc", block.1 + 1) } else { String::new() };
-        self.set_status(format!("Rendezve: {range}, {} oszlop szerint, {way}{head}", col_name(key)), false);
+        let way = if descending { t("csökkenő") } else { t("növekvő") };
+        let head = if header { tf(", a(z) {0}. sor fejléc", &[&(block.1 + 1)]) } else { String::new() };
+        self.set_status(tf("Rendezve: {0}, {1} oszlop szerint, {2}{3}", &[&range, &col_name(key), &way, &head]), false);
     }
 
     /// Freezes the rows above and columns left of the cursor (at A1: the first row); again: unfreezes.
@@ -330,7 +373,7 @@ impl SheetApp {
                 self.doc = None;
                 self.sheet = 0;
                 self.move_to(0, 0, false);
-                self.set_status("Új munkafüzet", false);
+                self.set_status(t("Új munkafüzet"), false);
             }
         }
     }
@@ -341,7 +384,7 @@ impl SheetApp {
     }
 
     pub fn open(&mut self, path: &str) {
-        self.set_status(format!("Megnyitás: {path}"), false);
+        self.set_status(tf("Megnyitás: {0}", &[&path]), false);
         self.reading = Some((path.to_string(), files::read(path)));
     }
 
@@ -353,25 +396,25 @@ impl SheetApp {
         let (book, unsupported, note) = match kind {
             Kind::Xlsx => match xlsx::read(bytes) {
                 Ok(l) => (l.book, l.unsupported, String::new()),
-                Err(e) => return self.set_status(format!("Nem nyitható meg: {e}"), true),
+                Err(e) => return self.set_status(tf("Nem nyitható meg: {0}", &[&e]), true),
             },
             Kind::Ods => match ods::read(bytes) {
                 Ok(l) => (l.book, l.unsupported, String::new()),
-                Err(e) => return self.set_status(format!("Nem nyitható meg: {e}"), true),
+                Err(e) => return self.set_status(tf("Nem nyitható meg: {0}", &[&e]), true),
             },
             Kind::Csv => {
                 let i = csv::import(&bytes, stem, self.loc);
                 let sep = match i.separator {
-                    ';' => "pontosvessző",
-                    ',' => "vessző",
-                    _ => "tabulátor",
+                    ';' => t("pontosvessző"),
+                    ',' => t("vessző"),
+                    _ => t("tabulátor"),
                 };
                 let enc = match i.encoding {
                     fluxos_office::text::Encoding::Utf8 => "UTF-8",
                     fluxos_office::text::Encoding::Windows1250 => "Windows-1250",
                 };
-                let more = if i.truncated { ", a sorok egy része nem fért el" } else { "" };
-                (i.book, Vec::new(), format!("CSV beolvasva ({sep}, {enc}{more})"))
+                let more = if i.truncated { t(", a sorok egy része nem fért el") } else { "" };
+                (i.book, Vec::new(), tf("CSV beolvasva ({0}, {1}{2})", &[&sep, &enc, &more]))
             }
         };
         self.book = book;
@@ -407,7 +450,7 @@ impl SheetApp {
             Some(d) if !d.unsupported.is_empty() => format!("{stem}-szerk.xlsx"),
             Some(d) if d.kind == Kind::Ods => format!("{stem}.xlsx"),
             Some(_) => n,
-            None => "munkafüzet.xlsx".into(),
+            None => t("munkafüzet.xlsx").into(),
         };
         self.saving_as = Some(files::save_dialog(&name, &SAVE_EXTENSIONS));
     }
@@ -416,7 +459,7 @@ impl SheetApp {
         let (path, kind) = match kind_of(&path) {
             Some(Kind::Ods) => {
                 self.after_save = None;
-                return self.set_status("Az .ods-be mentés még nem támogatott: válassz .xlsx-et vagy .csv-t.", true);
+                return self.set_status(t("Az .ods-be mentés még nem támogatott: válassz .xlsx-et vagy .csv-t."), true);
             }
             Some(k) => (path, k),
             None => (format!("{path}.xlsx"), Kind::Xlsx),
@@ -425,7 +468,7 @@ impl SheetApp {
             Kind::Csv => csv::export(&self.book, self.sheet, self.loc),
             _ => xlsx::write(&self.book),
         };
-        self.set_status(format!("Mentés: {path}"), false);
+        self.set_status(tf("Mentés: {0}", &[&path]), false);
         self.saving = Some((path.clone(), files::write(&path, &bytes)));
     }
 
@@ -438,7 +481,7 @@ impl SheetApp {
                 changed = true;
                 match r {
                     Ok(bytes) => self.load(&path, bytes),
-                    Err(e) => self.set_status(format!("{path}: {}", e.message()), true),
+                    Err(e) => self.set_status(format!("{path}: {}", e.text()), true),
                 }
             }
         }
@@ -452,7 +495,7 @@ impl SheetApp {
                     }
                 }
                 Err(Error::Cancelled) => {}
-                Err(e) => self.set_status(e.message(), true),
+                Err(e) => self.set_status(e.text(), true),
             }
         }
         if let Some(r) = self.saving_as.as_mut().and_then(Pending::poll) {
@@ -461,7 +504,27 @@ impl SheetApp {
             match r {
                 Ok(path) => self.write_to(path),
                 Err(Error::Cancelled) => self.after_save = None,
-                Err(e) => self.set_status(e.message(), true),
+                Err(e) => self.set_status(e.text(), true),
+            }
+        }
+        if let Some(r) = self.pdf_dialog.as_mut().and_then(Pending::poll) {
+            self.pdf_dialog = None;
+            changed = true;
+            match r {
+                Ok(path) => self.pdf_path = Some(path),
+                Err(Error::Cancelled) => {}
+                Err(e) => self.set_status(e.text(), true),
+            }
+        }
+        if let Some((path, p)) = self.pdf_writing.as_mut() {
+            if let Some(r) = p.poll() {
+                let path = path.clone();
+                self.pdf_writing = None;
+                changed = true;
+                match r {
+                    Ok(()) => self.set_status(tf("PDF elkészült: {0}", &[&path]), false),
+                    Err(e) => self.set_status(tf("A PDF nem menthető: {0}", &[&e.text()]), true),
+                }
             }
         }
         if let Some((path, p)) = self.saving.as_mut() {
@@ -476,18 +539,18 @@ impl SheetApp {
                         self.doc = Some(Doc { path: path.clone(), kind, unsupported: Vec::new() });
                         self.show_unsupported = false;
                         let note = if kind == Kind::Csv && (self.book.sheets.len() > 1 || self.book.styles.len() > 1) {
-                            " (CSV: csak az aktív munkalap értékei, formázás nélkül)"
+                            t(" (CSV: csak az aktív munkalap értékei, formázás nélkül)")
                         } else {
                             ""
                         };
-                        self.set_status(format!("Mentve: {path}{note}"), false);
+                        self.set_status(tf("Mentve: {0}{1}", &[&path, &note]), false);
                         if let Some(n) = self.after_save.take() {
                             self.go(n);
                         }
                     }
                     Err(e) => {
                         self.after_save = None;
-                        self.set_status(format!("Mentési hiba: {}", e.message()), true);
+                        self.set_status(tf("Mentési hiba: {0}", &[&e.text()]), true);
                     }
                 }
             }
@@ -496,7 +559,39 @@ impl SheetApp {
     }
 
     fn busy(&self) -> bool {
-        self.reading.is_some() || self.picking.is_some() || self.saving.is_some() || self.saving_as.is_some()
+        self.reading.is_some() || self.picking.is_some() || self.saving.is_some() || self.saving_as.is_some() || self.pdf_dialog.is_some() || self.pdf_path.is_some() || self.pdf_writing.is_some()
+    }
+
+    /// Asks where to save the active sheet as PDF ("<name>.pdf", or "<name> - <sheet>.pdf"
+    /// when the workbook has more sheets).
+    pub fn export_pdf(&mut self) {
+        if self.book.sheets[self.sheet].extent() == (0, 0) {
+            return self.set_status(t("A munkalap üres, nincs mit exportálni."), true);
+        }
+        let n = self.file_name();
+        let stem = n.rsplit_once('.').map_or(n.as_str(), |(s, _)| s).to_string();
+        let name = if self.book.sheets.len() > 1 { format!("{stem} - {}.pdf", self.book.sheets[self.sheet].name) } else { format!("{stem}.pdf") };
+        self.pdf_dialog = Some(files::save_dialog(&name, &["pdf"]));
+    }
+
+    /// The active sheet as a PDF in the browser's print dialog (`files:export`).
+    pub fn print_pdf(&mut self, ctx: &egui::Context) {
+        let Some(bytes) = self.pdf_bytes(ctx) else {
+            return self.set_status(t("A munkalap üres, nincs mit exportálni."), true);
+        };
+        match files::print(&bytes, files::Shown::Pdf) {
+            Ok(()) => self.set_status(t("Nyomtatás: a böngésző nyomtatási ablaka nyílik meg"), false),
+            Err(e) => self.set_status(tf("A nyomtatás nem indítható: {0}", &[&e.text()]), true),
+        }
+    }
+
+    /// Makes the PDF for a chosen path and starts writing it.
+    fn write_pdf(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.pdf_path.take() else { return };
+        let path = if path.to_lowercase().ends_with(".pdf") { path } else { format!("{path}.pdf") };
+        let Some(bytes) = self.pdf_bytes(ctx) else { return };
+        self.set_status(tf("PDF készül: {0}", &[&path]), false);
+        self.pdf_writing = Some((path.clone(), files::write(&path, &bytes)));
     }
 
     // --- keyboard -------------------------------------------------------------
@@ -596,61 +691,72 @@ impl SheetApp {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Új").clicked() {
+            if ui.button(t("Új")).clicked() {
                 self.request(Next::New);
             }
-            if ui.button("Megnyitás…").on_hover_text("Ctrl+O").clicked() {
+            if ui.button(t("Megnyitás…")).on_hover_text("Ctrl+O").clicked() {
                 self.request(Next::Pick);
             }
-            let save = if self.book.dirty { theme::primary_button("Mentés") } else { egui::Button::new("Mentés") };
+            let save = if self.book.dirty { theme::primary_button(t("Mentés")) } else { egui::Button::new(t("Mentés")) };
             if ui.add(save).on_hover_text("Ctrl+S").clicked() {
                 self.save();
             }
-            if ui.button("Mentés másként…").clicked() {
+            if ui.button(t("Mentés másként…")).clicked() {
                 self.save_as();
             }
+            ui.menu_button(t("PDF ▾"), |ui| {
+                if ui.button(t("Exportálás PDF-be…")).on_hover_text(t("Az aktív munkalap kitöltött része A4-es lapokon")).clicked() {
+                    self.export_pdf();
+                    ui.close();
+                }
+                if ui.button(t("Nyomtatás…")).on_hover_text(t("PDF-ként a böngésző nyomtatási ablakában")).clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.print_pdf(&ctx);
+                    ui.close();
+                }
+            });
             ui.separator();
-            if ui.add_enabled(self.book.can_undo(), egui::Button::new("Vissza")).on_hover_text("Ctrl+Z").clicked() {
+            if ui.add_enabled(self.book.can_undo(), egui::Button::new(t("Vissza"))).on_hover_text("Ctrl+Z").clicked() {
                 self.book.undo();
             }
-            if ui.add_enabled(self.book.can_redo(), egui::Button::new("Újra")).on_hover_text("Ctrl+Y").clicked() {
+            if ui.add_enabled(self.book.can_redo(), egui::Button::new(t("Újra"))).on_hover_text("Ctrl+Y").clicked() {
                 self.book.redo();
             }
             ui.separator();
-            ui.menu_button("Rendezés", |ui| {
-                if ui.button("Növekvő (A → Z)").clicked() {
+            ui.menu_button(t("Rendezés"), |ui| {
+                if ui.button(t("Növekvő (A → Z)")).clicked() {
                     self.sort(false);
                     ui.close();
                 }
-                if ui.button("Csökkenő (Z → A)").clicked() {
+                if ui.button(t("Csökkenő (Z → A)")).clicked() {
                     self.sort(true);
                     ui.close();
                 }
             })
             .response
-            .on_hover_text("A kijelölés, vagy a kurzor körüli táblázat sorai a kurzor oszlopa szerint");
+            .on_hover_text(t("A kijelölés, vagy a kurzor körüli táblázat sorai a kurzor oszlopa szerint"));
             let frozen = self.sh().frozen != (0, 0);
-            if ui.add(egui::Button::new("Rögzítés").selected(frozen)).on_hover_text("A kurzor fölötti sorok és a tőle balra lévő oszlopok helyben maradnak").clicked() {
+            if ui.add(egui::Button::new(t("Rögzítés")).selected(frozen)).on_hover_text(t("A kurzor fölötti sorok és a tőle balra lévő oszlopok helyben maradnak")).clicked() {
                 self.toggle_freeze();
             }
             ui.separator();
             let st = self.cur_style();
-            if ui.add(egui::Button::new(RichText::new("F").strong()).selected(st.bold)).on_hover_text("Félkövér (Ctrl+B)").clicked() {
+            if ui.add(egui::Button::new(RichText::new(t("F")).strong()).selected(st.bold)).on_hover_text(t("Félkövér (Ctrl+B)")).clicked() {
                 self.style_sel(|s| s.bold = !st.bold);
             }
-            if ui.add(egui::Button::new(RichText::new("D").italics()).selected(st.italic)).on_hover_text("Dőlt (Ctrl+I)").clicked() {
+            if ui.add(egui::Button::new(RichText::new(t("D")).italics()).selected(st.italic)).on_hover_text(t("Dőlt (Ctrl+I)")).clicked() {
                 self.style_sel(|s| s.italic = !st.italic);
             }
-            for (a, label, tip) in [(HAlign::Left, "◧", "Balra"), (HAlign::Center, "▣", "Középre"), (HAlign::Right, "◨", "Jobbra")] {
+            for (a, label, tip) in [(HAlign::Left, "◧", t("Balra")), (HAlign::Center, "▣", t("Középre")), (HAlign::Right, "◨", t("Jobbra"))] {
                 if ui.add(egui::Button::new(label).selected(st.align == a)).on_hover_text(tip).clicked() {
                     let to = if st.align == a { HAlign::General } else { a };
                     self.style_sel(|s| s.align = to);
                 }
             }
-            let fill_name = FILLS.iter().find(|(_, f)| *f == st.fill).map_or("Egyéni", |(n, _)| n);
-            ui.label(RichText::new("Kitöltés").size(theme::SMALL).color(palette::MUTED));
+            let fill_name = fills().iter().find(|(_, f)| *f == st.fill).map_or(t("Egyéni"), |(n, _)| n);
+            ui.label(RichText::new(t("Kitöltés")).size(theme::SMALL).color(palette::MUTED));
             egui::ComboBox::from_id_salt("sheet-fill").selected_text(fill_name).width(84.0).show_ui(ui, |ui| {
-                for (name, f) in FILLS {
+                for (name, f) in fills() {
                     if ui.selectable_label(st.fill == f, name).clicked() {
                         self.style_sel(|s| s.fill = f);
                     }
@@ -758,7 +864,6 @@ impl SheetApp {
                 (0..=fc.wrapping_sub(1), first_row..=last_row, Rect::from_min_max(Pos2::new(pin.x + HEAD_W, y_split), Pos2::new(x_split, bottom)), true),
                 (0..=fc.wrapping_sub(1), 0..=fr.wrapping_sub(1), Rect::from_min_max(Pos2::new(pin.x + HEAD_W, pin.y + HEAD_H), Pos2::new(x_split, y_split)), true),
             ];
-            let font = FontId::proportional(FONT);
             for (cols, rows, zone, frozen) in zones {
                 if zone.width() <= 0.0 || zone.height() <= 0.0 || cols.is_empty() || rows.is_empty() || *cols.end() == u32::MAX || *rows.end() == u32::MAX {
                     continue;
@@ -781,20 +886,13 @@ impl SheetApp {
                         if text.is_empty() {
                             continue;
                         }
-                        let align = match (st.align, &cell.value) {
-                            (HAlign::Left, _) => Align::Min,
-                            (HAlign::Center, _) => Align::Center,
-                            (HAlign::Right, _) => Align::Max,
-                            (HAlign::General, Value::Num(_)) => Align::Max,
-                            (HAlign::General, Value::Bool(_) | Value::Err(_)) => Align::Center,
-                            _ => Align::Min,
-                        };
+                        let align = cell_align(st.align, &cell.value);
                         let color = match (&cell.value, st.fill.is_some()) {
                             (Value::Err(_), _) => palette::DANGER,
                             (_, true) => Color32::from_rgb(0x1e, 0x21, 0x27),
                             _ => palette::FG,
                         };
-                        let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat { font_id: font.clone(), color, italics: st.italic, ..Default::default() });
+                        let mut job = egui::text::LayoutJob::single_section(text, egui::TextFormat { font_id: self.cell_font(st.bold), color, italics: st.italic, ..Default::default() });
                         job.wrap = egui::text::TextWrapping { max_width: cr.width() - 8.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                         let g = ui.fonts_mut(|f| f.layout_job(job));
                         let y = cr.center().y - g.size().y / 2.0;
@@ -805,7 +903,7 @@ impl SheetApp {
                         };
                         let clip = zp.with_clip_rect(cr.shrink(1.0).intersect(zp.clip_rect()));
                         clip.galley(Pos2::new(x, y), g.clone(), color);
-                        if st.bold {
+                        if st.bold && !self.doc_fonts {
                             clip.galley(Pos2::new(x + 0.7, y), g, color); // no bold font: draw twice, offset
                         }
                     }
@@ -983,6 +1081,7 @@ impl SheetApp {
             }
 
             // In-cell editor.
+            let cell_font = self.cell_font(self.cur_style().bold);
             let editing_here = self.edit.as_ref().is_some_and(|e| e.in_cell);
             if editing_here {
                 let e = self.edit.as_mut().expect("editing");
@@ -991,7 +1090,7 @@ impl SheetApp {
                 let er = Rect::from_min_size(cr.min, Vec2::new(w, cr.height()));
                 p.rect_filled(er, 0.0, palette::BG);
                 p.rect_stroke(er, 0.0, Stroke::new(2.0, palette::ACCENT), StrokeKind::Inside);
-                let r = ui.put(er.shrink2(Vec2::new(3.0, 2.0)), egui::TextEdit::singleline(&mut e.text).id_salt(EDITOR_ID).frame(egui::Frame::NONE).font(FontId::proportional(FONT)));
+                let r = ui.put(er.shrink2(Vec2::new(3.0, 2.0)), egui::TextEdit::singleline(&mut e.text).id_salt(EDITOR_ID).frame(egui::Frame::NONE).font(cell_font));
                 if std::mem::take(&mut e.focus) {
                     r.request_focus();
                     // Cursor to the end of what was typed.
@@ -1032,17 +1131,17 @@ impl SheetApp {
                     rename = Some(i);
                 }
                 r.context_menu(|ui| {
-                    if ui.button("Átnevezés…").clicked() {
+                    if ui.button(t("Átnevezés…")).clicked() {
                         rename = Some(i);
                         ui.close();
                     }
-                    if ui.add_enabled(self.book.sheets.len() > 1, egui::Button::new("Törlés")).clicked() {
+                    if ui.add_enabled(self.book.sheets.len() > 1, egui::Button::new(t("Törlés"))).clicked() {
                         delete = Some(i);
                         ui.close();
                     }
                 });
             }
-            if ui.button("+").on_hover_text("Új munkalap").clicked() {
+            if ui.button("+").on_hover_text(t("Új munkalap")).clicked() {
                 self.sheet = self.book.add_sheet();
                 self.move_to(0, 0, false);
             }
@@ -1064,9 +1163,9 @@ impl SheetApp {
                 if (c0, r0) != (c1, r1) {
                     let (sum, n, filled) = self.book.stats(self.sheet, c0, r0, c1, r1);
                     let f = |v: f64| format::display(&Value::Num(v), &NumFmt::General, self.loc);
-                    let mut t = format!("Darab: {filled}");
+                    let mut t = tf("Darab: {0}", &[&filled]);
                     if n > 0 {
-                        t = format!("Összeg: {}   Átlag: {}   {t}", f(sum), f(sum / n as f64));
+                        t = tf("Összeg: {0}   Átlag: {1}   {2}", &[&f(sum), &(f(sum / n as f64)), &t]);
                     }
                     ui.label(RichText::new(t).size(theme::SMALL).color(palette::MUTED));
                 }
@@ -1087,21 +1186,21 @@ impl SheetApp {
         match ask {
             Ask::Discard(next) => {
                 let mut keep = true;
-                egui::Window::new("Mentetlen változások").frame(frame).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
-                    ui.label(format!("A(z) „{}” módosításai nincsenek mentve.", self.file_name()));
+                egui::Window::new(t("Mentetlen változások")).frame(frame).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                    ui.label(tf("A(z) „{0}” módosításai nincsenek mentve.", &[&self.file_name()]));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.add(theme::primary_button("Mentés")).clicked() {
+                        if ui.add(theme::primary_button(t("Mentés"))).clicked() {
                             self.after_save = Some(next.clone());
                             self.save();
                             keep = false;
                         }
-                        if ui.button("Elvetés").clicked() {
+                        if ui.button(t("Elvetés")).clicked() {
                             self.book.dirty = false;
                             self.go(next.clone());
                             keep = false;
                         }
-                        if ui.button("Mégse").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        if ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                             keep = false;
                         }
                     });
@@ -1112,7 +1211,7 @@ impl SheetApp {
             }
             Ask::Rename(i, mut name, mut err) => {
                 let (mut ok, mut cancel) = (false, false);
-                egui::Window::new("Munkalap átnevezése").frame(frame).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                egui::Window::new(t("Munkalap átnevezése")).frame(frame).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
                     let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(240.0));
                     if !r.has_focus() && err.is_none() {
                         r.request_focus();
@@ -1125,7 +1224,7 @@ impl SheetApp {
                     }
                     ui.horizontal(|ui| {
                         ok |= ui.add(theme::primary_button("OK")).clicked();
-                        cancel = ui.button("Mégse").clicked() || ui.input(|i| i.key_pressed(Key::Escape));
+                        cancel = ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
                     });
                 });
                 if ok {
@@ -1166,12 +1265,19 @@ fn now_serial() -> f64 {
 }
 
 impl EguiApp for SheetApp {
-    fn new(_ctx: &egui::Context) -> Self {
+    fn settings_changed(&mut self) {
+        // Formulas, numbers and dates follow the interface language from the next frame on.
+        self.loc = formula::for_lang(i18n::lang());
+    }
+
+    fn new(ctx: &egui::Context) -> Self {
+        i18n::register(&CATALOGS);
         let mut book = Workbook::new();
         book.now = now_serial();
         SheetApp {
             book,
-            loc: &HU,
+            loc: formula::for_lang(i18n::lang()),
+            doc_fonts: fluxos_egui::fonts::with_document_fonts(ctx),
             sheet: 0,
             cur: (0, 0),
             anchor: (0, 0),
@@ -1191,6 +1297,9 @@ impl EguiApp for SheetApp {
             picking: None,
             saving: None,
             saving_as: None,
+            pdf_dialog: None,
+            pdf_path: None,
+            pdf_writing: None,
             after_save: None,
         }
     }
@@ -1204,6 +1313,7 @@ impl EguiApp for SheetApp {
         if self.poll_files() || self.busy() {
             ctx.request_repaint();
         }
+        self.write_pdf(&ctx);
         if self.ask.is_none() {
             self.grid_keys(&ctx);
         }
@@ -1217,16 +1327,13 @@ impl EguiApp for SheetApp {
             if let Some(d) = &self.doc {
                 let mut msg = String::new();
                 if !d.unsupported.is_empty() {
-                    msg = format!(
-                        "A fájlban olyan elemek vannak, amiket a Táblázat nem kezel ({}). Mentéskor ezek elvesznének, ezért a mentés új néven történik.",
-                        d.unsupported.join(", ")
-                    );
+                    msg = tf("A fájlban olyan elemek vannak, amiket a Táblázat nem kezel ({0}). Mentéskor ezek elvesznének, ezért a mentés új néven történik.", &[&(d.unsupported.join(", "))]);
                 }
                 if d.kind == Kind::Ods {
                     if !msg.is_empty() {
                         msg.push(' ');
                     }
-                    msg.push_str("Az .ods fájlt a Táblázat be tudja olvasni, menteni .xlsx-be vagy .csv-be tud.");
+                    msg.push_str(t("Az .ods fájlt a Táblázat be tudja olvasni, menteni .xlsx-be vagy .csv-be tud."));
                 }
                 egui::Panel::top("sheet-warn").frame(egui::Frame::new().fill(Color32::from_rgb(0x4a, 0x3b, 0x1c)).inner_margin(6.0)).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1262,7 +1369,14 @@ fluxos_egui::egui_app!(SheetApp);
 
 #[cfg(test)]
 mod tests {
+    use crate::formula::HU;
     use super::*;
+
+    #[test]
+    fn every_text_is_translated() {
+        let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
 
     fn app() -> SheetApp {
         SheetApp::new(&egui::Context::default())

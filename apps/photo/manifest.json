@@ -1,6 +1,7 @@
 {
   "id": "photo",
   "name": "Fotó",
+  "names": { "en": "Photo", "de": "Foto", "fr": "Photo" },
   "icon": "icon.svg",
   "version": "0.2.0",
   "abi": 2,

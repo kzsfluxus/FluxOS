@@ -3,6 +3,7 @@
 //! italic, alignment, fill colour, number formats and column widths.
 //! Anything else found in a file is listed in `Loaded::unsupported`.
 
+use fluxos_egui::t;
 use crate::book::{Cell, Formula, HAlign, Sheet, Style, Workbook};
 use crate::eval::Value;
 use crate::format::NumFmt;
@@ -74,13 +75,13 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
         if n.starts_with("xl/charts/") {
             unsupported.insert("diagramok");
         } else if n.starts_with("xl/media/") || n.starts_with("xl/drawings/") {
-            unsupported.insert("képek és rajzok");
+            unsupported.insert(t("képek és rajzok"));
         } else if n.ends_with("vbaproject.bin") {
-            unsupported.insert("makrók");
+            unsupported.insert(t("makrók"));
         } else if n.starts_with("xl/pivottables/") {
-            unsupported.insert("kimutatások");
+            unsupported.insert(t("kimutatások"));
         } else if n.starts_with("xl/comments") || n.contains("threadedcomments") {
-            unsupported.insert("megjegyzések");
+            unsupported.insert(t("megjegyzések"));
         }
     }
 
@@ -97,13 +98,13 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
         if let Ev::Start(n, a) = e {
             if n == "sheet" {
                 let name = attr(&a, "name").unwrap_or("Munka").to_string();
-                let part = attr(&a, "id").and_then(|id| rels.get(id)).cloned().ok_or("hiányzó munkalap-hivatkozás")?;
+                let part = attr(&a, "id").and_then(|id| rels.get(id)).cloned().ok_or(t("hiányzó munkalap-hivatkozás"))?;
                 sheet_parts.push((name, part));
             }
         }
     }
     if sheet_parts.is_empty() {
-        return Err("a fájlban nincs munkalap".into());
+        return Err(t("a fájlban nincs munkalap").into());
     }
 
     // Shared strings (rich text runs are joined).
@@ -229,13 +230,13 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                     sheet.frozen = (split("xSplit").min(100), split("ySplit").min(1000));
                 }
                 Ev::Start(n, _) if n == "mergeCells" => {
-                    unsupported.insert("egyesített cellák");
+                    unsupported.insert(t("egyesített cellák"));
                 }
                 Ev::Start(n, _) if n == "conditionalFormatting" => {
-                    unsupported.insert("feltételes formázás");
+                    unsupported.insert(t("feltételes formázás"));
                 }
                 Ev::Start(n, _) if n == "dataValidations" => {
-                    unsupported.insert("adatérvényesítés");
+                    unsupported.insert(t("adatérvényesítés"));
                 }
                 Ev::Start(n, a) if n == "c" => {
                     let Some((col, row, _, _)) = attr(a, "r").and_then(parse_a1) else {

@@ -3,6 +3,7 @@
 //! JPEG, the unsaved-changes question, and the one-time copy of v1 images
 //! from data/photo/ into files/Képek/.
 
+use fluxos_egui::{t, tf, FileErrorText};
 use crate::image::{self, Image};
 use fluxos_egui::data;
 use fluxos_egui::files::{self, Entry, Error, Pending};
@@ -24,12 +25,9 @@ pub enum Tool {
     Flip,
 }
 
-pub const TOOLS: [(&str, Tool); 4] = [
-    ("Szürke", Tool::Gray),
-    ("Negatív", Tool::Invert),
-    ("Forgat", Tool::Rotate),
-    ("Tükröz", Tool::Flip),
-];
+pub fn tools() -> [(&'static str, Tool); 4] {
+    [(t("Szürke"), Tool::Gray), (t("Negatív"), Tool::Invert), (t("Forgat"), Tool::Rotate), (t("Tükröz"), Tool::Flip)]
+}
 
 /// A crop rectangle in fractions of the image (0..1), min corner first.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -236,7 +234,7 @@ impl Library {
             return;
         }
         self.auto_open = false;
-        self.status = format!("Megnyitás: {path}");
+        self.status = tf("Megnyitás: {0}", &[&path]);
         self.opening = Some((path.to_string(), files::read(path)));
     }
 
@@ -336,11 +334,11 @@ impl Library {
         let encoded = if is_jpeg(&target) { image::encode_jpeg(&p.img, JPEG_QUALITY) } else { image::encode_png(&p.img) };
         match encoded {
             Ok(bytes) => {
-                self.status = format!("Mentés: {target}");
+                self.status = tf("Mentés: {0}", &[&target]);
                 self.saving = Some((target.clone(), files::write(&target, &bytes)));
             }
             Err(e) => {
-                self.status = format!("Kódolási hiba: {e}");
+                self.status = tf("Kódolási hiba: {0}", &[&e]);
                 self.after_save = None;
             }
         }
@@ -388,7 +386,7 @@ impl Library {
         }
         let _ = data::write(MIGRATED_FLAG, b"");
         if n > 0 {
-            let note = format!("{n} korábbi kép átmásolva a Képek mappába");
+            let note = tf("{0} korábbi kép átmásolva a Képek mappába", &[&n]);
             self.status = note.clone();
             self.notice = Some(note);
         }
@@ -416,7 +414,7 @@ impl Library {
             self.mkdir = None;
             if let Err(e) = r {
                 if e != Error::Exists {
-                    self.status = format!("A Képek mappa nem hozható létre: {}", e.message());
+                    self.status = tf("A Képek mappa nem hozható létre: {0}", &[&e.text()]);
                 }
             }
             self.stage = Stage::Migrate;
@@ -436,7 +434,7 @@ impl Library {
                             names.sort_by_key(|n| n.to_lowercase());
                             self.images = names;
                         }
-                        Err(e) => self.status = format!("A mappa nem olvasható: {}", e.message()),
+                        Err(e) => self.status = tf("A mappa nem olvasható: {0}", &[&e.text()]),
                     }
                 } else {
                     self.refresh(); // the folder changed meanwhile
@@ -461,7 +459,7 @@ impl Library {
                 let path = path.clone();
                 self.opening = None;
                 changed = true;
-                let decoded = r.map_err(|e| e.message().to_string()).and_then(|b| {
+                let decoded = r.map_err(|e| e.text().to_string()).and_then(|b| {
                     let orientation = image::exif_orientation(&b);
                     image::decode(&b).map(|img| (image::apply_orientation(img, orientation), orientation))
                 });
@@ -469,7 +467,7 @@ impl Library {
                     Ok((img, orientation)) => {
                         let mut size = format!("{} × {} px", img.w, img.h);
                         if orientation != 1 {
-                            size.push_str(" · EXIF szerint elforgatva");
+                            size.push_str(t(" · EXIF szerint elforgatva"));
                         }
                         self.status = match self.notice.take() {
                             Some(n) => format!("{n} · {size}"),
@@ -505,7 +503,7 @@ impl Library {
                 changed = true;
                 match r {
                     Ok(()) => {
-                        self.status = format!("Mentve: {target}");
+                        self.status = tf("Mentve: {0}", &[&target]);
                         let folder = parent(&target).to_string();
                         if let Some(p) = self.photo.as_mut() {
                             p.path = target;
@@ -521,7 +519,7 @@ impl Library {
                         }
                     }
                     Err(e) => {
-                        self.status = format!("Mentési hiba: {}", e.message());
+                        self.status = tf("Mentési hiba: {0}", &[&e.text()]);
                         self.after_save = None;
                     }
                 }
@@ -537,7 +535,7 @@ impl Library {
                     }
                 }
                 Err(Error::Cancelled) => {}
-                Err(e) => self.status = e.message().to_string(),
+                Err(e) => self.status = e.text().to_string(),
             }
         }
         if let Some(r) = self.saving_as.as_mut().and_then(Pending::poll) {
@@ -546,7 +544,7 @@ impl Library {
             match r {
                 Ok(target) => self.write_to(target),
                 Err(Error::Cancelled) => {}
-                Err(e) => self.status = e.message().to_string(),
+                Err(e) => self.status = e.text().to_string(),
             }
         }
         changed

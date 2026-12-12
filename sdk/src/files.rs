@@ -263,9 +263,70 @@ pub fn open_with(path: &str) -> Result<(), Error> {
     }
 }
 
+/// Hands files (or folders) of files/ to the computer as a browser download
+/// (`files:export`). One file goes as it is; a folder or several items as a zip.
+pub fn export(paths: &[&str]) -> Result<(), Error> {
+    match sys::file_export(&paths.join("\n")) {
+        0 => Ok(()),
+        s => Err(Error::from_status(s)),
+    }
+}
+
+/// What [`show_in_browser`] can open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    Pdf,
+    Png,
+    Jpeg,
+    Text,
+}
+
+impl Shown {
+    fn mime(self) -> &'static str {
+        match self {
+            Shown::Pdf => "application/pdf",
+            Shown::Png => "image/png",
+            Shown::Jpeg => "image/jpeg",
+            Shown::Text => "text/plain",
+        }
+    }
+}
+
+/// Opens bytes in a new browser tab (`files:export`): a PDF in the browser's viewer, say.
+pub fn show_in_browser(bytes: &[u8], kind: Shown) -> Result<(), Error> {
+    match sys::browser_show(bytes, kind.mime(), false) {
+        0 => Ok(()),
+        s => Err(Error::from_status(s)),
+    }
+}
+
+/// Opens the browser's print dialog for bytes (`files:export`), typically a PDF.
+pub fn print(bytes: &[u8], kind: Shown) -> Result<(), Error> {
+    match sys::browser_show(bytes, kind.mime(), true) {
+        0 => Ok(()),
+        s => Err(Error::from_status(s)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_and_show_go_to_the_host() {
+        sys::test_put_shared("Dokumentumok/a.txt", b"x");
+        sys::test_put_shared("Képek/b.png", b"p");
+        assert_eq!(export(&["Dokumentumok/a.txt", "Képek"]), Ok(()));
+        assert_eq!(sys::test_exported(), ["Dokumentumok/a.txt", "Képek"]);
+        assert_eq!(export(&["nincs.txt"]), Err(Error::NotFound));
+        assert_eq!(print(b"%PDF-", Shown::Pdf), Ok(()));
+        assert_eq!(show_in_browser(b"hello", Shown::Text), Ok(()));
+        assert_eq!(sys::test_shown(), [("application/pdf".to_string(), true, 5), ("text/plain".to_string(), false, 5)]);
+        sys::test_export_denied(true);
+        assert_eq!(export(&["Dokumentumok/a.txt"]), Err(Error::Denied));
+        assert_eq!(print(b"x", Shown::Pdf), Err(Error::Denied));
+        sys::test_export_denied(false);
+    }
 
     fn wait<T>(mut p: Pending<T>) -> Result<T, Error> {
         let r = p.poll().expect("native stub answers at once");

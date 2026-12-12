@@ -7,12 +7,21 @@
 pub mod image;
 pub mod model;
 
+use fluxos_egui::i18n::{self, Catalog, Lang};
+use fluxos_egui::{t, tf};
 use egui::{Align, Color32, Event, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use egui_extras::{Column, TableBuilder};
 use fluxos_egui::files::Entry;
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::{sys, time, EguiApp};
 use model::{base_name, extension, join, trash_display_name, Model, Place, PreviewData, SortKey, TRASH};
+
+/// Translations of this app's texts (the Hungarian text is the key).
+pub const CATALOGS: [Catalog; 3] = [
+    Catalog { lang: Lang::En, text: include_str!("../lang/en.txt") },
+    Catalog { lang: Lang::De, text: include_str!("../lang/de.txt") },
+    Catalog { lang: Lang::Fr, text: include_str!("../lang/fr.txt") },
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -39,7 +48,7 @@ pub struct FileManager {
 }
 
 pub fn format_size(n: u64) -> String {
-    let f = |v: f64| format!("{v:.1}").replace('.', ",");
+    let f = |v: f64| fluxos_egui::locale::fixed(i18n::lang(), v, 1);
     match n {
         0..=1023 => format!("{n} B"),
         1024..=1_048_575 => format!("{} KB", f(n as f64 / 1024.0)),
@@ -52,7 +61,7 @@ pub fn format_time(ms: f64) -> String {
         return String::new();
     }
     let t = time::from_unix_ms(ms + sys::tz_offset_min() as f64 * 60_000.0);
-    format!("{}.{:02}.{:02}. {:02}:{:02}", t.date.year, t.date.month, t.date.day, t.hour, t.minute)
+    format!("{} {:02}:{:02}", fluxos_egui::locale::date_compact(i18n::lang(), t.date), t.hour, t.minute)
 }
 
 /// Draws a folder or file glyph into `r`.
@@ -90,11 +99,11 @@ impl FileManager {
 
     fn update_title(&mut self) {
         let where_ = match self.model.place {
-            Place::Trash => "Lomtár".to_string(),
-            Place::Documents if self.model.dir.is_empty() => "Dokumentumok".to_string(),
+            Place::Trash => t("Lomtár").to_string(),
+            Place::Documents if self.model.dir.is_empty() => t("Dokumentumok").to_string(),
             Place::Documents => base_name(&self.model.dir).to_string(),
         };
-        let t = format!("Fájlkezelő — {where_}");
+        let t = tf("Fájlkezelő — {0}", &[&where_]);
         if t != self.last_title {
             sys::set_title(&t);
             self.last_title = t;
@@ -103,14 +112,14 @@ impl FileManager {
 
     fn start_rename(&mut self) {
         if let Some(name) = self.model.selected.iter().next().cloned().filter(|_| self.model.selected.len() == 1) {
-            self.dialog = Some(NameDialog { title: "Átnevezés", text: name.clone(), renaming: Some(name), error: None, focus: true });
+            self.dialog = Some(NameDialog { title: t("Átnevezés"), text: name.clone(), renaming: Some(name), error: None, focus: true });
         }
     }
 
     fn start_mkdir(&mut self) {
         let taken = self.model.entries.iter().map(|e| e.name.clone()).collect();
-        let text = model::unique_name("Új mappa", &taken);
-        self.dialog = Some(NameDialog { title: "Új mappa", text, renaming: None, error: None, focus: true });
+        let text = model::unique_name(t("Új mappa"), &taken);
+        self.dialog = Some(NameDialog { title: t("Új mappa"), text, renaming: None, error: None, focus: true });
     }
 
     /// Keyboard shortcuts that work when no text field has focus.
@@ -156,11 +165,11 @@ impl FileManager {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.add_enabled(self.model.can_go_back(), egui::Button::new("◀")).on_hover_text("Vissza").clicked() {
+            if ui.add_enabled(self.model.can_go_back(), egui::Button::new("◀")).on_hover_text(t("Vissza")).clicked() {
                 self.model.go_back();
             }
             let can_up = !self.model.dir.is_empty() && self.model.dir != TRASH;
-            if ui.add_enabled(can_up, egui::Button::new("↑")).on_hover_text("Fel (Backspace)").clicked() {
+            if ui.add_enabled(can_up, egui::Button::new("↑")).on_hover_text(t("Fel (Backspace)")).clicked() {
                 self.model.up();
             }
             ui.add_space(6.0);
@@ -177,40 +186,44 @@ impl FileManager {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.selectable_value(&mut self.view, View::Icons, "Ikonok");
-                ui.selectable_value(&mut self.view, View::List, "Lista");
+                ui.selectable_value(&mut self.view, View::Icons, t("Ikonok"));
+                ui.selectable_value(&mut self.view, View::List, t("Lista"));
             });
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let sel = self.model.selected.len();
             if self.model.place == Place::Trash {
-                if ui.add_enabled(sel > 0, egui::Button::new("Visszaállítás")).clicked() {
+                if ui.add_enabled(sel > 0, egui::Button::new(t("Visszaállítás"))).clicked() {
                     self.model.restore_selection();
                 }
-                if ui.add_enabled(!self.model.entries.is_empty(), egui::Button::new("Lomtár ürítése…")).clicked() {
+                if ui.add_enabled(!self.model.entries.is_empty(), egui::Button::new(t("Lomtár ürítése…"))).clicked() {
                     self.model.empty_trash();
                 }
                 return;
             }
-            if ui.button("Új mappa").clicked() {
+            if ui.button(t("Új mappa")).clicked() {
                 self.start_mkdir();
             }
-            if ui.add_enabled(sel == 1, egui::Button::new("Átnevezés")).clicked() {
+            if ui.add_enabled(sel == 1, egui::Button::new(t("Átnevezés"))).clicked() {
                 self.start_rename();
             }
             ui.separator();
-            if ui.add_enabled(sel > 0, egui::Button::new("Másolás")).on_hover_text("Ctrl+C").clicked() {
+            if ui.add_enabled(sel > 0, egui::Button::new(t("Másolás"))).on_hover_text("Ctrl+C").clicked() {
                 self.copy(ui.ctx(), false);
             }
-            if ui.add_enabled(sel > 0, egui::Button::new("Kivágás")).on_hover_text("Ctrl+X").clicked() {
+            if ui.add_enabled(sel > 0, egui::Button::new(t("Kivágás"))).on_hover_text("Ctrl+X").clicked() {
                 self.copy(ui.ctx(), true);
             }
-            if ui.add_enabled(self.model.clipboard.is_some(), egui::Button::new("Beillesztés")).on_hover_text("Ctrl+V").clicked() {
+            if ui.add_enabled(self.model.clipboard.is_some(), egui::Button::new(t("Beillesztés"))).on_hover_text("Ctrl+V").clicked() {
                 self.model.paste();
             }
             ui.separator();
-            if ui.add_enabled(sel > 0, egui::Button::new("Lomtárba")).on_hover_text("Delete").clicked() {
+            if ui.add_enabled(sel > 0, egui::Button::new(t("Letöltés a gépre"))).on_hover_text(t("A böngésző letöltéseként; mappák és több elem zip-ben")).clicked() {
+                self.model.export_selection();
+            }
+            ui.separator();
+            if ui.add_enabled(sel > 0, egui::Button::new(t("Lomtárba"))).on_hover_text("Delete").clicked() {
                 self.model.trash_selection();
             }
         });
@@ -218,13 +231,13 @@ impl FileManager {
 
     fn places(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
-        ui.label(RichText::new("Helyek").color(palette::MUTED).small());
+        ui.label(RichText::new(t("Helyek")).color(palette::MUTED).small());
         let docs = self.model.place == Place::Documents;
         ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-            if ui.add(egui::Button::selectable(docs, "Dokumentumok")).clicked() {
+            if ui.add(egui::Button::selectable(docs, t("Dokumentumok"))).clicked() {
                 self.model.open_place(Place::Documents);
             }
-            if ui.add(egui::Button::selectable(!docs, "Lomtár")).clicked() {
+            if ui.add(egui::Button::selectable(!docs, t("Lomtár"))).clicked() {
                 self.model.open_place(Place::Trash);
             }
         });
@@ -246,32 +259,36 @@ impl FileManager {
     fn context_menu(&mut self, resp: &egui::Response) {
         resp.context_menu(|ui| {
             if self.model.place == Place::Trash {
-                if ui.button("Visszaállítás").clicked() {
+                if ui.button(t("Visszaállítás")).clicked() {
                     self.model.restore_selection();
                     ui.close();
                 }
                 return;
             }
-            if ui.button("Megnyitás").clicked() {
+            if ui.button(t("Megnyitás")).clicked() {
                 if let Some(n) = self.model.selected.iter().next().cloned() {
                     self.model.activate(&n);
                 }
                 ui.close();
             }
-            if ui.add_enabled(self.model.selected.len() == 1, egui::Button::new("Átnevezés")).clicked() {
+            if ui.add_enabled(self.model.selected.len() == 1, egui::Button::new(t("Átnevezés"))).clicked() {
                 self.start_rename();
                 ui.close();
             }
-            if ui.button("Másolás").clicked() {
+            if ui.button(t("Másolás")).clicked() {
                 self.copy(ui.ctx(), false);
                 ui.close();
             }
-            if ui.button("Kivágás").clicked() {
+            if ui.button(t("Kivágás")).clicked() {
                 self.copy(ui.ctx(), true);
                 ui.close();
             }
+            if ui.button(t("Letöltés a gépre")).clicked() {
+                self.model.export_selection();
+                ui.close();
+            }
             ui.separator();
-            if ui.button("Lomtárba").clicked() {
+            if ui.button(t("Lomtárba")).clicked() {
                 self.model.trash_selection();
                 ui.close();
             }
@@ -293,7 +310,7 @@ impl FileManager {
             .column(Column::initial(90.0))
             .column(Column::initial(150.0))
             .header(26.0, |mut h| {
-                for (label, key) in [("Név", SortKey::Name), ("Méret", SortKey::Size), ("Módosítva", SortKey::Modified)] {
+                for (label, key) in [(t("Név"), SortKey::Name), (t("Méret"), SortKey::Size), (t("Módosítva"), SortKey::Modified)] {
                     h.col(|ui| {
                         if ui.add(egui::Button::new(RichText::new(format!("{label}{}", arrow(key, sort))).strong()).frame(false)).clicked() {
                             clicked_sort = Some(key);
@@ -367,8 +384,15 @@ impl FileManager {
         let when = format_time(e.modified_ms);
         let info = if when.is_empty() { format_size(e.size) } else { format!("{} · {when}", format_size(e.size)) };
         ui.label(RichText::new(info).color(palette::MUTED));
-        if self.model.place == Place::Documents && ui.button("Megnyitás").clicked() {
-            self.model.activate(&e.name);
+        if self.model.place == Place::Documents {
+            ui.horizontal(|ui| {
+                if ui.button(t("Megnyitás")).clicked() {
+                    self.model.activate(&e.name);
+                }
+                if Model::browser_kind(&e.name).is_some() && ui.button(t("Megnyitás a böngészőben")).on_hover_text(t("Új böngészőlapon; onnan nyomtatható is")).clicked() {
+                    self.model.open_in_browser(&e.name);
+                }
+            });
         }
         ui.separator();
         let Some(prev) = self.model.preview.as_ref().filter(|p| p.path == path) else { return };
@@ -397,13 +421,13 @@ impl FileManager {
                 }
             }
             PreviewData::TooLarge => {
-                ui.label(RichText::new("Túl nagy az előnézethez.").color(palette::MUTED));
+                ui.label(RichText::new(t("Túl nagy az előnézethez.")).color(palette::MUTED));
             }
             PreviewData::Unsupported => {
-                ui.label(RichText::new("Ehhez a fájltípushoz nincs előnézet.").color(palette::MUTED));
+                ui.label(RichText::new(t("Ehhez a fájltípushoz nincs előnézet.")).color(palette::MUTED));
             }
             PreviewData::Failed(err) => {
-                ui.label(RichText::new(format!("Nem olvasható: {err}")).color(palette::DANGER));
+                ui.label(RichText::new(tf("Nem olvasható: {0}", &[&err])).color(palette::DANGER));
             }
         }
     }
@@ -431,7 +455,7 @@ impl FileManager {
                     if ui.add(theme::primary_button("OK")).clicked() {
                         submit = true;
                     }
-                    if ui.button("Mégse").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         close = true;
                     }
                 });
@@ -459,6 +483,7 @@ impl FileManager {
 
 impl EguiApp for FileManager {
     fn new(_ctx: &egui::Context) -> Self {
+        i18n::register(&CATALOGS);
         FileManager { model: Model::new(), view: View::List, dialog: None, texture: None, last_title: String::new() }
     }
 
@@ -479,7 +504,7 @@ impl EguiApp for FileManager {
             ui.horizontal(|ui| {
                 let n = self.model.entries.len();
                 let sel = self.model.selected.len();
-                let count = if sel > 0 { format!("{n} elem, {sel} kijelölve") } else { format!("{n} elem") };
+                let count = if sel > 0 { tf("{0} elem, {1} kijelölve", &[&n, &sel]) } else { tf("{0} elem", &[&n]) };
                 ui.label(RichText::new(count).color(palette::MUTED));
                 if self.model.busy {
                     ui.spinner();
@@ -496,7 +521,7 @@ impl EguiApp for FileManager {
         egui::CentralPanel::default_margins().show(ui, |ui| {
             if self.model.entries.is_empty() && !self.model.busy {
                 ui.centered_and_justified(|ui| {
-                    let msg = if self.model.place == Place::Trash { "A lomtár üres." } else { "Ez a mappa üres. Húzz ide fájlokat a gépről." };
+                    let msg = if self.model.place == Place::Trash { t("A lomtár üres.") } else { t("Ez a mappa üres. Húzz ide fájlokat a gépről.") };
                     ui.label(RichText::new(msg).color(palette::MUTED));
                 });
             } else {
@@ -511,3 +536,42 @@ impl EguiApp for FileManager {
 }
 
 fluxos_egui::egui_app!(FileManager);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_follow_the_language() {
+        assert_eq!(format_size(1536), "1,5 KB");
+        i18n::set_lang(Lang::En);
+        assert_eq!(format_size(1536), "1.5 KB");
+        i18n::set_lang(Lang::Hu);
+    }
+
+    #[test]
+    fn download_and_open_in_browser_go_to_the_host() {
+        fluxos_egui::sys::test_put_shared("Dokumentumok/levél.pdf", b"%PDF-1.7");
+        let mut m = Model::new();
+        m.navigate("Dokumentumok");
+        for _ in 0..5 {
+            m.update();
+        }
+        m.click("levél.pdf", false);
+        m.export_selection();
+        assert_eq!(fluxos_egui::sys::test_exported(), ["Dokumentumok/levél.pdf"]);
+        m.open_in_browser("levél.pdf");
+        for _ in 0..5 {
+            m.update();
+        }
+        assert_eq!(fluxos_egui::sys::test_shown(), [("application/pdf".to_string(), false, 8)]);
+        assert_eq!(Model::browser_kind("kép.JPG"), Some(fluxos_egui::files::Shown::Jpeg));
+        assert_eq!(Model::browser_kind("táblázat.xlsx"), None);
+    }
+
+    #[test]
+    fn every_text_is_translated() {
+        let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+}

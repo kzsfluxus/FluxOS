@@ -4,6 +4,7 @@
 //! per frame; operations run in the host and the listing refreshes when they
 //! finish or when another app changes files/.
 
+use fluxos_egui::{t, tf, FileErrorText};
 use fluxos_egui::data;
 use fluxos_egui::files::{self, Entry, Error, Pending};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +53,8 @@ enum Job {
     Trash { original: String, op: Pending<String> },
     Preview { path: String, op: Pending<Vec<u8>> },
     Import { op: Pending<Vec<String>> },
+    /// Read to open in a browser tab (a PDF, picture or text file).
+    Show { name: String, kind: files::Shown, op: Pending<Vec<u8>> },
 }
 
 enum Done {
@@ -59,6 +62,7 @@ enum Done {
     Trash(Result<String, Error>),
     Preview(Result<Vec<u8>, Error>),
     Import(Result<Vec<String>, Error>),
+    Show(Result<Vec<u8>, Error>),
 }
 
 enum AfterUnit {
@@ -134,13 +138,13 @@ pub fn unique_name(wanted: &str, taken: &BTreeSet<String>) -> String {
 pub fn valid_name(name: &str) -> Result<&str, &'static str> {
     let n = name.trim();
     if n.is_empty() {
-        Err("A név nem lehet üres.")
+        Err(t("A név nem lehet üres."))
     } else if n.contains('/') || n.contains('\\') {
-        Err("A név nem tartalmazhat / vagy \\ jelet.")
+        Err(t("A név nem tartalmazhat / vagy \\ jelet."))
     } else if n == "." || n == ".." {
-        Err("Ez a név nem használható.")
+        Err(t("Ez a név nem használható."))
     } else if n == TRASH {
-        Err("Ez a név a lomtárnak van fenntartva.")
+        Err(t("Ez a név a lomtárnak van fenntartva."))
     } else {
         Ok(n)
     }
@@ -236,9 +240,9 @@ impl Model {
     /// Breadcrumb: (label, path) from the root to the current folder.
     pub fn crumbs(&self) -> Vec<(String, String)> {
         if self.place == Place::Trash {
-            return vec![("Lomtár".into(), TRASH.into())];
+            return vec![(t("Lomtár").into(), TRASH.into())];
         }
-        let mut v = vec![("Dokumentumok".to_string(), String::new())];
+        let mut v = vec![(t("Dokumentumok").to_string(), String::new())];
         let mut acc = String::new();
         for part in self.dir.split('/').filter(|p| !p.is_empty()) {
             acc = join(&acc, part);
@@ -292,10 +296,10 @@ impl Model {
     pub fn mkdir(&mut self, name: &str) -> Result<(), &'static str> {
         let name = valid_name(name)?;
         if self.names().contains(name) {
-            return Err("Már van ilyen nevű elem.");
+            return Err(t("Már van ilyen nevű elem."));
         }
         let path = join(&self.dir, name);
-        self.job(format!("Mappa létrehozása: {name}"), files::mkdir(&path));
+        self.job(tf("Mappa létrehozása: {0}", &[&name]), files::mkdir(&path));
         Ok(())
     }
 
@@ -305,10 +309,10 @@ impl Model {
             return Ok(());
         }
         if self.names().contains(new) {
-            return Err("Már van ilyen nevű elem.");
+            return Err(t("Már van ilyen nevű elem."));
         }
         let (from, to) = (join(&self.dir, old), join(&self.dir, new));
-        self.job(format!("Átnevezés: {old} → {new}"), files::rename(&from, &to));
+        self.job(tf("Átnevezés: {0} → {1}", &[&old, &new]), files::rename(&from, &to));
         self.selected = [new.to_string()].into();
         Ok(())
     }
@@ -319,7 +323,7 @@ impl Model {
         }
         let n = self.selected.len();
         self.clipboard = Some(Clip { paths: self.selected_paths(), cut });
-        self.status = format!("{n} elem a vágólapon ({})", if cut { "kivágás" } else { "másolás" });
+        self.status = tf("{0} elem a vágólapon ({1})", &[&n, &(if cut { t("kivágás") } else { t("másolás") })]);
     }
 
     pub fn paste(&mut self) {
@@ -334,16 +338,16 @@ impl Model {
                 continue; // cut + paste into the same folder: nothing to do
             }
             if join(&self.dir, &name).starts_with(&format!("{src}/")) || self.dir == *src {
-                self.status = "Egy mappát nem lehet önmagába másolni.".into();
+                self.status = t("Egy mappát nem lehet önmagába másolni.").into();
                 continue;
             }
             let target_name = unique_name(&name, &taken);
             taken.insert(target_name.clone());
             let dst = join(&self.dir, &target_name);
             if clip.cut {
-                self.job(format!("Áthelyezés: {name}"), files::rename(src, &dst));
+                self.job(tf("Áthelyezés: {0}", &[&name]), files::rename(src, &dst));
             } else {
-                self.job(format!("Másolás: {name}"), files::copy(src, &dst));
+                self.job(tf("Másolás: {0}", &[&name]), files::copy(src, &dst));
             }
         }
         if clip.cut {
@@ -376,7 +380,7 @@ impl Model {
                 .cloned()
                 .unwrap_or_else(|| trash_display_name(&name).to_string());
             self.jobs.push(Job::Unit {
-                what: format!("Visszaállítás: {}", base_name(&original)),
+                what: tf("Visszaállítás: {0}", &[&base_name(&original)]),
                 op: files::rename(&trash_path, &original),
                 after: AfterUnit::Restored(trash_path),
             });
@@ -386,7 +390,7 @@ impl Model {
     }
 
     pub fn empty_trash(&mut self) {
-        self.jobs.push(Job::Unit { what: "Lomtár ürítése".into(), op: files::empty_trash(), after: AfterUnit::Nothing });
+        self.jobs.push(Job::Unit { what: t("Lomtár ürítése").into(), op: files::empty_trash(), after: AfterUnit::Nothing });
         self.refresh_after_jobs = true;
     }
 
@@ -399,18 +403,52 @@ impl Model {
             return;
         }
         if self.place == Place::Trash {
-            self.status = "A lomtárban lévő fájlt előbb állítsd vissza.".into();
+            self.status = t("A lomtárban lévő fájlt előbb állítsd vissza.").into();
             return;
         }
         match files::open_with(&path) {
-            Ok(()) => self.status = format!("Megnyitás: {}", e.name),
+            Ok(()) => self.status = tf("Megnyitás: {0}", &[&e.name]),
             Err(Error::NotFound) => {
-                self.status = format!("Nincs hozzá társított app: {} — előnézet", e.name);
+                self.status = tf("Nincs hozzá társított app: {0} — előnézet", &[&e.name]);
                 self.selected = [e.name.clone()].into();
                 self.update_preview_target();
             }
-            Err(err) => self.status = format!("{}: {}", e.name, err.message()),
+            Err(err) => self.status = format!("{}: {}", e.name, err.text()),
         }
+    }
+
+    // --- out to the computer (files:export) ---------------------------------
+
+    /// The selected files and folders as a browser download (folders and several items in a zip).
+    pub fn export_selection(&mut self) {
+        let paths = self.selected_paths();
+        if paths.is_empty() || self.place == Place::Trash {
+            return;
+        }
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        self.status = match files::export(&refs) {
+            Ok(()) if paths.len() == 1 => tf("Letöltés a gépre: {0}", &[&base_name(&paths[0])]),
+            Ok(()) => tf("Letöltés a gépre: {0} elem (zip)", &[&paths.len()]),
+            Err(e) => tf("A letöltés nem sikerült: {0}", &[&e.text()]),
+        };
+    }
+
+    /// The browser can show this file in a tab (PDF, PNG, JPEG, text).
+    pub fn browser_kind(name: &str) -> Option<files::Shown> {
+        match extension(name).as_str() {
+            "pdf" => Some(files::Shown::Pdf),
+            "png" => Some(files::Shown::Png),
+            "jpg" | "jpeg" => Some(files::Shown::Jpeg),
+            "txt" | "md" | "csv" | "log" => Some(files::Shown::Text),
+            _ => None,
+        }
+    }
+
+    /// Reads a file and opens it in a new browser tab.
+    pub fn open_in_browser(&mut self, name: &str) {
+        let Some(kind) = Self::browser_kind(name) else { return };
+        let path = join(&self.dir, name);
+        self.jobs.push(Job::Show { name: name.to_string(), kind, op: files::read(&path) });
     }
 
     // --- preview ------------------------------------------------------------
@@ -448,10 +486,10 @@ impl Model {
         // Files dropped from the computer go into the folder shown.
         for d in files::take_drops() {
             if self.place == Place::Trash {
-                self.status = "A lomtárba nem lehet fájlt behúzni.".into();
+                self.status = t("A lomtárba nem lehet fájlt behúzni.").into();
                 continue;
             }
-            self.status = format!("Bemásolás: {} elem…", d.count);
+            self.status = tf("Bemásolás: {0} elem…", &[&d.count]);
             self.jobs.push(Job::Import { op: files::import_drop(&self.dir, d.id) });
             self.refresh_after_jobs = true;
             changed = true;
@@ -475,7 +513,7 @@ impl Model {
                         Err(Error::NotFound) if self.place == Place::Trash => self.entries.clear(),
                         Err(e) => {
                             self.entries.clear();
-                            self.status = format!("A mappa nem olvasható: {}", e.message());
+                            self.status = tf("A mappa nem olvasható: {0}", &[&e.text()]);
                         }
                     }
                 }
@@ -491,6 +529,7 @@ impl Model {
                 Job::Trash { op, .. } => op.poll().map(Done::Trash),
                 Job::Preview { op, .. } => op.poll().map(Done::Preview),
                 Job::Import { op } => op.poll().map(Done::Import),
+                Job::Show { op, .. } => op.poll().map(Done::Show),
             };
             match result {
                 Some(d) => finished.push((self.jobs.remove(i), d)),
@@ -502,28 +541,28 @@ impl Model {
             match (job, done) {
                 (Job::Unit { what, after, .. }, Done::Unit(r)) => match r {
                     Ok(()) => {
-                        self.status = format!("Kész: {what}");
+                        self.status = tf("Kész: {0}", &[&what]);
                         if let AfterUnit::Restored(p) = after {
                             self.trash_index.remove(&p);
                             self.save_trash_index();
                         }
                     }
-                    Err(Error::Cancelled) => self.status = format!("Megszakítva: {what}"),
-                    Err(e) => self.status = format!("{what}: {}", e.message()),
+                    Err(Error::Cancelled) => self.status = tf("Megszakítva: {0}", &[&what]),
+                    Err(e) => self.status = format!("{what}: {}", e.text()),
                 },
                 (Job::Trash { original, .. }, Done::Trash(r)) => match r {
                     Ok(dest) => {
-                        self.status = format!("Lomtárba: {}", base_name(&original));
+                        self.status = tf("Lomtárba: {0}", &[&base_name(&original)]);
                         self.trash_index.insert(dest, original);
                         self.save_trash_index();
                     }
-                    Err(e) => self.status = format!("{}: {}", base_name(&original), e.message()),
+                    Err(e) => self.status = format!("{}: {}", base_name(&original), e.text()),
                 },
                 (Job::Preview { path, .. }, Done::Preview(r)) => {
                     if let Some(p) = self.preview.as_mut().filter(|p| p.path == path) {
                         p.data = match r {
                             Ok(bytes) => decode_preview(&path, bytes),
-                            Err(e) => PreviewData::Failed(e.message().into()),
+                            Err(e) => PreviewData::Failed(e.text().into()),
                         };
                         p.generation += 1;
                     }
@@ -531,13 +570,20 @@ impl Model {
                 (Job::Import { .. }, Done::Import(r)) => match r {
                     Ok(paths) => {
                         self.status = match paths.as_slice() {
-                            [one] => format!("Bemásolva: {}", base_name(one)),
-                            many => format!("{} elem bemásolva", many.len()),
+                            [one] => tf("Bemásolva: {0}", &[&base_name(one)]),
+                            many => tf("{0} elem bemásolva", &[&many.len()]),
                         };
                         self.selected = paths.iter().map(|p| base_name(p).to_string()).collect();
                     }
-                    Err(e) => self.status = format!("Bemásolás: {}", e.message()),
+                    Err(e) => self.status = tf("Bemásolás: {0}", &[&e.text()]),
                 },
+                (Job::Show { name, kind, .. }, Done::Show(r)) => {
+                    let r = r.and_then(|bytes| files::show_in_browser(&bytes, kind));
+                    self.status = match r {
+                        Ok(()) => tf("Megnyitva a böngészőben: {0}", &[&name]),
+                        Err(e) => tf("{0}: {1}", &[&name, &e.text()]),
+                    };
+                }
                 _ => unreachable!("job and result kinds match"),
             }
         }

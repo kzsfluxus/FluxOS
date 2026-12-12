@@ -2,6 +2,7 @@
 //! title and headings, lists, alignment, character formatting from automatic
 //! styles, tables and pictures. Saving goes to .docx.
 
+use fluxos_egui::t;
 use crate::doc::{Align, Block, Doc, Fmt, Img, PStyle, Para, Run, TCell, Table};
 use crate::docx::Loaded;
 use fluxos_office::xml::{self, attr, Ev};
@@ -251,20 +252,20 @@ fn push_text(stack: &mut [PBuild], fmt: &Fmt, t: &str) {
 }
 
 pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
-    let zip = Archive::open(bytes).map_err(|_| "nem .odt fájl (hibás ZIP)".to_string())?;
+    let zip = Archive::open(bytes).map_err(|_| t("nem .odt fájl (hibás ZIP)").to_string())?;
     if let Ok(m) = zip.read_string("mimetype") {
         if m.trim() != "application/vnd.oasis.opendocument.text" {
-            return Err("nem szöveges OpenDocument (.odt) fájl".into());
+            return Err(t("nem szöveges OpenDocument (.odt) fájl").into());
         }
     }
-    let content = zip.read_string("content.xml").map_err(|_| "nem .odt fájl (hiányzik a content.xml)".to_string())?;
+    let content = zip.read_string("content.xml").map_err(|_| t("nem .odt fájl (hiányzik a content.xml)").to_string())?;
     let mut styles = Styles::default();
     let mut unsupported = BTreeSet::new();
     if let Ok(x) = zip.read_string("styles.xml") {
         read_styles(&x, false, &mut styles);
         if let Ok(ev) = xml::events(&x) {
             if ev.iter().any(|e| matches!(e, Ev::Start(n, _) if matches!(n.as_str(), "header" | "footer" | "header-left" | "footer-left" | "header-first" | "footer-first"))) {
-                unsupported.insert("élőfej és élőláb");
+                unsupported.insert(t("élőfej és élőláb"));
             }
         }
     }
@@ -298,7 +299,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                     _ if !in_body => {}
                     "p" | "h" => {
                         if !stack.is_empty() {
-                            unsupported.insert("szövegdobozok");
+                            unsupported.insert(t("szövegdobozok"));
                         }
                         let name = attr(&a, "style-name").map(str::to_string);
                         let mut style = styles.para_style(name.as_deref());
@@ -335,33 +336,33 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                         lists.push(style);
                     }
                     "note" => {
-                        unsupported.insert("lábjegyzetek");
+                        unsupported.insert(t("lábjegyzetek"));
                         skip = 1;
                     }
                     "annotation" => {
-                        unsupported.insert("megjegyzések");
+                        unsupported.insert(t("megjegyzések"));
                         skip = 1;
                     }
                     "tracked-changes" => {
-                        unsupported.insert("követett változások");
+                        unsupported.insert(t("követett változások"));
                         skip = 1;
                     }
                     "sequence-decls" | "variable-decls" | "user-field-decls" => skip = 1,
                     "a" => {
-                        unsupported.insert("hivatkozások (a szöveg megmarad)");
+                        unsupported.insert(t("hivatkozások (a szöveg megmarad)"));
                     }
                     "page-number" | "page-count" | "date" | "time" | "chapter" | "sequence" | "author-name" | "file-name" => {
-                        unsupported.insert("mezők (a szöveg megmarad)");
+                        unsupported.insert(t("mezők (a szöveg megmarad)"));
                     }
                     "table-of-content" | "alphabetical-index" | "bibliography" => {
-                        unsupported.insert("tartalomjegyzék és mutatók (szövegként)");
+                        unsupported.insert(t("tartalomjegyzék és mutatók (szövegként)"));
                     }
                     "table" => {
                         depth += 1;
                         if depth == 1 {
                             table = Table { widths: Vec::new(), rows: Vec::new() };
                         } else {
-                            unsupported.insert("táblázatba ágyazott táblázat");
+                            unsupported.insert(t("táblázatba ágyazott táblázat"));
                         }
                     }
                     "table-column" if depth == 1 => {
@@ -373,14 +374,14 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                     "table-cell" | "covered-table-cell" if depth == 1 => {
                         cell = Some(Vec::new());
                         if attr(&a, "number-columns-spanned").or(attr(&a, "number-rows-spanned")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1) > 1 {
-                            unsupported.insert("egyesített cellák");
+                            unsupported.insert(t("egyesített cellák"));
                         }
                     }
                     "frame" => {
                         let w = attr(&a, "width").and_then(twips).unwrap_or(0.0);
                         let h = attr(&a, "height").and_then(twips).unwrap_or(0.0);
                         if attr(&a, "anchor-type") != Some("as-char") {
-                            unsupported.insert("szöveg körüli (lebegő) képek — a szövegben jelennek meg");
+                            unsupported.insert(t("szöveg körüli (lebegő) képek — a szövegben jelennek meg"));
                         }
                         frame = Some((w, h));
                     }
@@ -400,15 +401,15 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                                 }
                             }
                             None => {
-                                unsupported.insert("rajzok, diagramok és nem PNG/JPEG képek");
+                                unsupported.insert(t("rajzok, diagramok és nem PNG/JPEG képek"));
                             }
                         }
                     }
                     "text-box" => {
-                        unsupported.insert("szövegdobozok");
+                        unsupported.insert(t("szövegdobozok"));
                     }
                     "custom-shape" | "rect" | "line" | "ellipse" | "polygon" | "path" | "connector" | "object" | "g" => {
-                        unsupported.insert("rajzok, diagramok és nem PNG/JPEG képek");
+                        unsupported.insert(t("rajzok, diagramok és nem PNG/JPEG képek"));
                         skip = 1;
                     }
                     _ => {}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["sdk", "apps/editor", "apps/calendar", "apps/photo", "sdk-egui", "apps/egui-spike", "apps/calculator", "apps/files", "office", "media", "apps/sheet", "apps/writer"]
+members = ["sdk", "apps/editor", "apps/calendar", "apps/photo", "sdk-egui", "apps/egui-spike", "apps/calculator", "apps/files", "office", "media", "apps/sheet", "apps/writer", "apps/settings", "pdf"]
 
 [workspace.package]
 edition = "2021"

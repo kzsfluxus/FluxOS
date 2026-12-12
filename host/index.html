@@ -13,11 +13,11 @@
 <div id="mount" class="overlay">
   <div class="card">
     <h1><img src="logo.svg" alt="" class="logo"> FluxOS</h1>
-    <p>Válaszd ki a FluxOS mappát (amelyikben ez az <code>index.html</code> van).</p>
+    <p data-i18n-code="Válaszd ki a FluxOS mappát (amelyikben ez az {0} van)." data-code="index.html">Válaszd ki a FluxOS mappát (amelyikben ez az <code>index.html</code> van).</p>
     <button id="btn-resume" class="primary" hidden></button>
-    <button id="btn-open" class="primary">Mappa megnyitása</button>
+    <button id="btn-open" class="primary" data-i18n="Mappa megnyitása">Mappa megnyitása</button>
     <label class="secondary" id="lbl-readonly">
-      Megnyitás csak olvashatóként
+      <span data-i18n="Megnyitás csak olvashatóként">Megnyitás csak olvashatóként</span>
       <input id="inp-readonly" type="file" webkitdirectory multiple hidden>
     </label>
     <p id="mount-note" class="note"></p>
@@ -25,12 +25,13 @@
 </div>
 
 <div id="taskbar">
-  <button id="btn-home" title="Asztal" aria-label="Asztal"><img src="logo.svg" alt="" class="logo"></button>
+  <button id="btn-home" title="Asztal" aria-label="Asztal" data-i18n-title="Asztal"><img src="logo.svg" alt="" class="logo"></button>
   <div id="tasks"></div>
-  <span id="sync" title="Mentési állapot"></span>
+  <span id="sync" title="Mentési állapot" data-i18n-title="Mentési állapot"></span>
   <span id="clock"></span>
 </div>
 
+<script src="i18n.js"></script>
 <script src="gl.js"></script>
 <script src="dialogs.js"></script>
 <script src="worker.js"></script>

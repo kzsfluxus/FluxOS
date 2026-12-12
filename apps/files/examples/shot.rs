@@ -36,6 +36,10 @@ fn sample_png() -> Vec<u8> {
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
+    // FLUXOS_LANG=de renders the shots in that language: it goes into the system settings, as on a drive.
+    if let Ok(lang) = std::env::var("FLUXOS_LANG") {
+        fluxos_egui::sys::test_put_system("settings.json", Some(format!("{{\"lang\": \"{lang}\"}}").as_bytes()));
+    }
     sys::test_put_shared("Munka/levél Annának.txt", "Kedves Anna!\n\nKöszönöm a könyveket, jövő héten viszem vissza őket.\n\nÜdv,\nZsolt".as_bytes());
     sys::test_put_shared("Munka/költségvetés.ods", &[0; 18_000]);
     sys::test_put_shared("Munka/jelentés.docx", &[0; 245_000]);

@@ -2,6 +2,7 @@
 //! 2026: December 24 is a day off from 2026 on). Moved working days, which a
 //! decree sets each year, are not included.
 
+use fluxos_egui::t;
 use fluxos_egui::time::Date;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,25 +34,25 @@ pub fn easter(year: i32) -> Date {
 pub fn holiday(d: Date) -> Option<Holiday> {
     let named = |name| Some(Holiday { name, day_off: true });
     match (d.month, d.day) {
-        (1, 1) => return named("Újév"),
-        (3, 15) => return named("Nemzeti ünnep"),
-        (5, 1) => return named("A munka ünnepe"),
-        (8, 20) => return named("Államalapítás ünnepe"),
-        (10, 23) => return named("Nemzeti ünnep"),
-        (11, 1) => return named("Mindenszentek"),
-        (12, 24) => return Some(Holiday { name: "Szenteste", day_off: d.year >= 2026 }),
-        (12, 25) => return named("Karácsony"),
-        (12, 26) => return named("Karácsony másnapja"),
+        (1, 1) => return named(t("Újév")),
+        (3, 15) => return named(t("Nemzeti ünnep")),
+        (5, 1) => return named(t("A munka ünnepe")),
+        (8, 20) => return named(t("Államalapítás ünnepe")),
+        (10, 23) => return named(t("Nemzeti ünnep")),
+        (11, 1) => return named(t("Mindenszentek")),
+        (12, 24) => return Some(Holiday { name: t("Szenteste"), day_off: d.year >= 2026 }),
+        (12, 25) => return named(t("Karácsony")),
+        (12, 26) => return named(t("Karácsony másnapja")),
         _ => {}
     }
     let offset = d.to_days() - easter(d.year).to_days();
     match offset {
         // Good Friday has been a day off since 2017.
-        -2 => Some(Holiday { name: "Nagypéntek", day_off: d.year >= 2017 }),
-        0 => Some(Holiday { name: "Húsvétvasárnap", day_off: false }),
-        1 => named("Húsvéthétfő"),
-        49 => Some(Holiday { name: "Pünkösdvasárnap", day_off: false }),
-        50 => named("Pünkösdhétfő"),
+        -2 => Some(Holiday { name: t("Nagypéntek"), day_off: d.year >= 2017 }),
+        0 => Some(Holiday { name: t("Húsvétvasárnap"), day_off: false }),
+        1 => named(t("Húsvéthétfő")),
+        49 => Some(Holiday { name: t("Pünkösdvasárnap"), day_off: false }),
+        50 => named(t("Pünkösdhétfő")),
         _ => None,
     }
 }

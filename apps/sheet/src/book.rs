@@ -1,6 +1,7 @@
 //! The workbook: sheets of sparse cells, styles, recalculation along
 //! dependencies, and undo.
 
+use fluxos_egui::{t, tf};
 use crate::eval::{date_serial, Context, Evaluator, Value};
 use crate::format::{display, parse_input, NumFmt};
 use crate::formula::{self, CellRef, ErrKind, Expr, Locale, FILE};
@@ -134,11 +135,16 @@ impl Default for Workbook {
     }
 }
 
+/// The name of a new sheet: "Munka1", "Sheet1", "Tabelle1", "Feuil1".
+fn sheet_name(n: u32) -> String {
+    tf("Munka{0}", &[&n])
+}
+
 const UNDO_DEPTH: usize = 200;
 
 impl Workbook {
     pub fn new() -> Self {
-        Workbook { sheets: vec![Sheet::new("Munka1")], styles: vec![Style::default()], undo: Vec::new(), redo: Vec::new(), now: date_serial(2026, 1, 1), dirty: false, deps: None }
+        Workbook { sheets: vec![Sheet::new(sheet_name(1))], styles: vec![Style::default()], undo: Vec::new(), redo: Vec::new(), now: date_serial(2026, 1, 1), dirty: false, deps: None }
     }
 
     pub fn style_of(&self, c: &Cell) -> &Style {
@@ -589,7 +595,7 @@ impl Workbook {
 
     pub fn add_sheet(&mut self) -> usize {
         self.sheets_step();
-        let name = (1..).map(|n| format!("Munka{n}")).find(|n| self.sheet_index(n).is_none()).expect("a free name");
+        let name = (1..).map(sheet_name).find(|n| self.sheet_index(n).is_none()).expect("a free name");
         self.sheets.push(Sheet::new(name));
         self.sheets.len() - 1
     }
@@ -598,10 +604,10 @@ impl Workbook {
     pub fn rename_sheet(&mut self, i: usize, name: &str) -> Result<(), &'static str> {
         let name = name.trim();
         if name.is_empty() || name.len() > 31 || name.contains(['[', ']', ':', '*', '?', '/', '\\']) {
-            return Err("A munkalap neve 1–31 karakter, [ ] : * ? / \\ nélkül.");
+            return Err(t("A munkalap neve 1–31 karakter, [ ] : * ? / \\ nélkül."));
         }
         if self.sheet_index(name).is_some_and(|j| j != i) {
-            return Err("Már van ilyen nevű munkalap.");
+            return Err(t("Már van ilyen nevű munkalap."));
         }
         let old = self.sheets[i].name.clone();
         self.sheets_step();
@@ -768,7 +774,7 @@ impl Workbook {
     }
 }
 
-/// Sort order of values: numbers, then text (Hungarian alphabetical), then booleans, then errors.
+/// Sort order of values: numbers, then text (in the interface language's alphabetical order), then booleans, then errors.
 fn sort_compare(a: &Value, b: &Value) -> std::cmp::Ordering {
     let rank = |v: &Value| match v {
         Value::Num(_) => 0,
@@ -779,7 +785,7 @@ fn sort_compare(a: &Value, b: &Value) -> std::cmp::Ordering {
     };
     match (a, b) {
         (Value::Num(x), Value::Num(y)) => x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal),
-        (Value::Text(x), Value::Text(y)) => crate::collate::compare(x, y),
+        (Value::Text(x), Value::Text(y)) => crate::collate::compare_in(fluxos_egui::i18n::lang(), x, y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         _ => rank(a).cmp(&rank(b)),
     }
@@ -909,6 +915,17 @@ mod tests {
         b.set_input(0, 0, 3, "=SZUM(A1:A3)", &HU).unwrap();
         b.set_input(0, 1, 3, "=A4*2", &HU).unwrap();
         b
+    }
+
+    #[test]
+    fn new_sheets_and_sorting_follow_the_language() {
+        fluxos_egui::i18n::register(&crate::CATALOGS);
+        fluxos_egui::i18n::set_lang(fluxos_egui::i18n::Lang::De);
+        let mut b = Workbook::new();
+        b.add_sheet();
+        assert_eq!(b.sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Tabelle1", "Tabelle2"]);
+        fluxos_egui::i18n::set_lang(fluxos_egui::i18n::Lang::Hu);
+        assert_eq!(Workbook::new().sheets[0].name, "Munka1");
     }
 
     #[test]

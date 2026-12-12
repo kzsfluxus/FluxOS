@@ -8,11 +8,20 @@
 pub mod model;
 pub mod text;
 
+use fluxos_egui::i18n::{self, Catalog, Lang};
+use fluxos_egui::{t, tf};
 use egui::text::{CCursor, CCursorRange, LayoutJob};
 use egui::{Align, Key, Layout, RichText, TextStyle};
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::{sys, EguiApp};
 use model::{Notes, FOLDER};
+
+/// Translations of this app's texts (the Hungarian text is the key).
+pub const CATALOGS: [Catalog; 3] = [
+    Catalog { lang: Lang::En, text: include_str!("../lang/en.txt") },
+    Catalog { lang: Lang::De, text: include_str!("../lang/de.txt") },
+    Catalog { lang: Lang::Fr, text: include_str!("../lang/fr.txt") },
+];
 
 struct Find {
     query: String,
@@ -46,13 +55,13 @@ impl Editor {
     }
 
     fn update_title(&mut self) {
-        let t = match self.notes.doc() {
-            Some(d) => format!("Jegyzet — {}{}", d.name(), if d.dirty() { " •" } else { "" }),
-            None => "Jegyzet".into(),
+        let title = match self.notes.doc() {
+            Some(d) => tf("Jegyzet — {0}{1}", &[&d.name(), &if d.dirty() { " •" } else { "" }]),
+            None => t("Jegyzet").into(),
         };
-        if t != self.last_title {
-            sys::set_title(&t);
-            self.last_title = t;
+        if title != self.last_title {
+            sys::set_title(&title);
+            self.last_title = title;
         }
     }
 
@@ -116,29 +125,29 @@ impl Editor {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Új").on_hover_text("Új jegyzet (Ctrl+N)").clicked() {
+            if ui.button(t("Új")).on_hover_text(t("Új jegyzet (Ctrl+N)")).clicked() {
                 self.new_name = Some((String::new(), None));
             }
-            if ui.button("Megnyitás…").on_hover_text("Ctrl+O").clicked() {
+            if ui.button(t("Megnyitás…")).on_hover_text("Ctrl+O").clicked() {
                 self.notes.open_dialog();
             }
             let has_doc = self.notes.doc().is_some();
             let dirty = self.notes.doc().is_some_and(|d| d.dirty());
-            if ui.add_enabled(dirty, egui::Button::new("Mentés")).on_hover_text("Ctrl+S").clicked() {
+            if ui.add_enabled(dirty, egui::Button::new(t("Mentés"))).on_hover_text("Ctrl+S").clicked() {
                 self.notes.save();
             }
-            if ui.add_enabled(has_doc, egui::Button::new("Mentés másként…")).clicked() {
+            if ui.add_enabled(has_doc, egui::Button::new(t("Mentés másként…"))).clicked() {
                 self.notes.save_as_dialog();
             }
             ui.separator();
-            if ui.add_enabled(has_doc, egui::Button::selectable(self.find.is_some(), "Keresés")).on_hover_text("Ctrl+F").clicked() {
+            if ui.add_enabled(has_doc, egui::Button::selectable(self.find.is_some(), t("Keresés"))).on_hover_text("Ctrl+F").clicked() {
                 if self.find.is_some() {
                     self.find = None;
                 } else {
                     self.open_find();
                 }
             }
-            ui.toggle_value(&mut self.wrap, "Sortördelés");
+            ui.toggle_value(&mut self.wrap, t("Sortördelés"));
         });
     }
 
@@ -147,17 +156,17 @@ impl Editor {
         let Some(doc) = self.notes.doc_mut() else { return };
         let mut close = false;
         ui.horizontal(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut f.query).hint_text("Keresés").desired_width(180.0));
+            let r = ui.add(egui::TextEdit::singleline(&mut f.query).hint_text(t("Keresés")).desired_width(180.0));
             if std::mem::take(&mut f.focus) {
                 r.request_focus();
             }
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            ui.add(egui::TextEdit::singleline(&mut f.replace).hint_text("Csere erre").desired_width(160.0));
-            ui.checkbox(&mut f.case_sensitive, "Aa").on_hover_text("Kis- és nagybetű megkülönböztetése");
-            let next = ui.button("Következő").clicked() || enter;
-            let replace_one = ui.button("Csere").clicked();
-            let replace_all = ui.button("Mind").on_hover_text("Az összes előfordulás cseréje").clicked();
-            if ui.button("Bezár").clicked() {
+            ui.add(egui::TextEdit::singleline(&mut f.replace).hint_text(t("Csere erre")).desired_width(160.0));
+            ui.checkbox(&mut f.case_sensitive, "Aa").on_hover_text(t("Kis- és nagybetű megkülönböztetése"));
+            let next = ui.button(t("Következő")).clicked() || enter;
+            let replace_one = ui.button(t("Csere")).clicked();
+            let replace_all = ui.button(t("Mind")).on_hover_text(t("Az összes előfordulás cseréje")).clicked();
+            if ui.button(t("Bezár")).clicked() {
                 close = true;
             }
             if !f.message.is_empty() {
@@ -174,7 +183,7 @@ impl Editor {
             if next || replace_one {
                 let from = f.current.map(|(_, e)| e).unwrap_or(doc.cursor);
                 f.current = text::find_next(&doc.text, &f.query, from, f.case_sensitive);
-                f.message = if !f.query.is_empty() && f.current.is_none() { "Nincs találat".into() } else { String::new() };
+                f.message = if !f.query.is_empty() && f.current.is_none() { t("Nincs találat").into() } else { String::new() };
                 if let Some(m) = f.current {
                     self.select = Some(m);
                 }
@@ -185,7 +194,7 @@ impl Editor {
                     doc.text = t;
                 }
                 f.current = None;
-                f.message = format!("{n} csere");
+                f.message = tf("{0} csere", &[&n]);
             }
         });
         if close {
@@ -209,7 +218,7 @@ impl Editor {
                 }
             });
             if self.notes.notes.is_empty() && !self.notes.busy() {
-                ui.label(RichText::new("Még nincs jegyzet.").color(palette::MUTED));
+                ui.label(RichText::new(t("Még nincs jegyzet.")).color(palette::MUTED));
             }
         });
         if let Some(p) = open {
@@ -237,7 +246,7 @@ impl Editor {
                         if r.middle_clicked() {
                             close = Some(i);
                         }
-                        if ui.add(egui::Button::new(RichText::new("×").color(palette::MUTED)).frame(false).small()).on_hover_text("Bezárás (Alt+W)").clicked() {
+                        if ui.add(egui::Button::new(RichText::new("×").color(palette::MUTED)).frame(false).small()).on_hover_text(t("Bezárás (Alt+W)")).clicked() {
                             close = Some(i);
                         }
                     });
@@ -269,7 +278,7 @@ impl Editor {
         }
         let Some(doc) = self.notes.doc_mut() else {
             ui.centered_and_justified(|ui| {
-                ui.label(RichText::new("Válassz egy jegyzetet, vagy kezdj újat (Ctrl+N).").color(palette::MUTED));
+                ui.label(RichText::new(t("Válassz egy jegyzetet, vagy kezdj újat (Ctrl+N).")).color(palette::MUTED));
             });
             return;
         };
@@ -310,10 +319,10 @@ impl Editor {
                     let (line, col) = text::line_col(&d.text, d.cursor);
                     ui.label(RichText::new(&d.path).color(palette::MUTED));
                     if d.dirty() {
-                        ui.label(RichText::new("módosítva").color(palette::WARN));
+                        ui.label(RichText::new(t("módosítva")).color(palette::WARN));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new(format!("Sor {line}, Oszlop {col}")).color(palette::MUTED));
+                        ui.label(RichText::new(tf("Sor {0}, Oszlop {1}", &[&line, &col])).color(palette::MUTED));
                         if !self.notes.status.is_empty() {
                             ui.label(RichText::new(&self.notes.status).color(palette::MUTED));
                         }
@@ -332,12 +341,12 @@ impl Editor {
     fn new_note_dialog(&mut self, ctx: &egui::Context) {
         let Some((name, err)) = self.new_name.as_mut() else { return };
         let (mut submit, mut close) = (false, false);
-        egui::Window::new("Új jegyzet")
+        egui::Window::new(t("Új jegyzet"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                let r = ui.add(egui::TextEdit::singleline(name).hint_text("Név").desired_width(260.0));
+                let r = ui.add(egui::TextEdit::singleline(name).hint_text(t("Név")).desired_width(260.0));
                 if !r.has_focus() && err.is_none() && name.is_empty() {
                     r.request_focus();
                 }
@@ -348,10 +357,10 @@ impl Editor {
                     ui.label(RichText::new(*e).color(palette::DANGER));
                 }
                 ui.horizontal(|ui| {
-                    if ui.add(theme::primary_button("Létrehozás")).clicked() {
+                    if ui.add(theme::primary_button(t("Létrehozás"))).clicked() {
                         submit = true;
                     }
-                    if ui.button("Mégse").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         close = true;
                     }
                 });
@@ -371,6 +380,7 @@ impl Editor {
 
 impl EguiApp for Editor {
     fn new(_ctx: &egui::Context) -> Self {
+        i18n::register(&CATALOGS);
         Editor {
             notes: Notes::new(),
             wrap: true,
@@ -415,3 +425,14 @@ impl EguiApp for Editor {
 }
 
 fluxos_egui::egui_app!(Editor);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_text_is_translated() {
+        let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+}

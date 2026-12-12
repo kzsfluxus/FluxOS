@@ -8,9 +8,12 @@
 //   O <filter|-> <multi>   dialog_open
 //   D <name> <filter|->    dialog_save
 //   X <path>               open_with                → "OW <status>"
+//   G <key> <json value>   settings_set             → "SET <status>"
+//   K <path|path…>         file_export (| between paths) → "EXP <status>"
+//   B <mime> <0|1> <text>  browser_show (1 = print)  → "SHOW <status>"
 //   P                      logs a PANIC line, then traps
 // Results arrive as "DONE <id> <status> <data, newlines as |>"; FILES_CHANGED
-// logs "CHANGED"; fx_open logs "OPEN <path>".
+// logs "CHANGED"; SETTINGS_CHANGED logs "SETTINGS <settings.json>"; fx_open logs "OPEN <path>".
 // Build: clang --target=wasm32 -O2 -nostdlib -Wl,--no-entry -Wl,--export-dynamic -Wl,--allow-undefined -o v2.wasm v2_probe.c
 #include <stdint.h>
 
@@ -26,6 +29,9 @@ IMPORT(dialog_open) uint32_t dialog_open(const char *f, uint32_t fn, uint32_t mu
 IMPORT(dialog_save) uint32_t dialog_save(const char *n, uint32_t nn, const char *f, uint32_t fn);
 IMPORT(open_with) int32_t open_with(const char *p, uint32_t n);
 IMPORT(notify) void notify(const char *t, uint32_t tn, const char *b, uint32_t bn);
+IMPORT(settings_set) int32_t settings_set(const char *k, uint32_t kn, const char *v, uint32_t vn);
+IMPORT(file_export) int32_t file_export(const char *p, uint32_t n);
+IMPORT(browser_show) int32_t browser_show(const char *b, uint32_t bn, const char *m, uint32_t mn, uint32_t print);
 IMPORT(now_ms) double now_ms(void);
 static double tick_at = 0; // 'A': log TICK on the first frame after this time
 
@@ -77,6 +83,11 @@ EXPORT void fx_event(uint32_t kind, int32_t a, int32_t b, int32_t c) {
     puts_("CHANGED"); flush();
   } else if (kind == 11) {
     puts_("DROP "); puti(a); puts_(" "); puti(b); flush();
+  } else if (kind == 12) {
+    int32_t len = system_read("settings.json", 13, data, sizeof data);
+    puts_("SETTINGS ");
+    if (len > 0) put((const char *)data, (uint32_t)len);
+    flush();
   }
   (void)c;
   dirty = 1;
@@ -137,6 +148,21 @@ EXPORT void fx_text(uint32_t p, uint32_t n) {
     case 'X': an = token(&a); puts_("OW "); puti(open_with(a, an)); flush(); break;
     case 'N': an = token(&a); bn = rest(&b); notify(a, an, b, bn); puts_("NOTIFIED"); flush(); break;
     case 'I': an = token(&a); bn = rest(&b); req(files_request(10, a, an, b, bn)); break;
+    case 'G': an = token(&a); bn = rest(&b); puts_("SET "); puti(settings_set(a, an, b, bn)); flush(); break;
+    case 'K': {
+      an = rest(&a);
+      if (an > sizeof scratch) an = sizeof scratch;
+      for (uint32_t i = 0; i < an; i++) scratch[i] = a[i] == '|' ? '\n' : a[i];
+      puts_("EXP "); puti(file_export(scratch, an)); flush();
+      break;
+    }
+    case 'B': {
+      an = token(&a);
+      const char *pr; uint32_t pn = token(&pr);
+      bn = rest(&b);
+      puts_("SHOW "); puti(browser_show(b, bn, a, an, pn && *pr == '1')); flush();
+      break;
+    }
     case 'A': an = token(&a); tick_at = now_ms() + 1500; puts_("ARMED"); flush(); break;
     case 'P': puts_("PANIC: szándékos teszt-leállás"); flush(); __builtin_trap();
     default: puts_("UNKNOWN"); flush();

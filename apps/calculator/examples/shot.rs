@@ -1,6 +1,7 @@
 //! Renders the calculator natively to PNGs for a visual check.
 //! Usage: cargo run -p fluxos-calculator --example shot -- <out-dir>
 use fluxos_calculator::{expr::Angle, Calculator, Entry};
+use fluxos_egui::i18n::{self, Lang};
 use fluxos_egui::{EguiApp, Renderer};
 use std::path::PathBuf;
 
@@ -16,8 +17,9 @@ fn save(r: &Renderer, path: PathBuf) {
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
-    for (sci, name) in [(false, "calc-basic.png"), (true, "calc-sci.png")] {
+    for (sci, name, lang) in [(false, "calc-basic.png", Lang::Hu), (true, "calc-sci.png", Lang::Hu), (true, "calc-sci-en.png", Lang::En), (false, "calc-basic-de.png", Lang::De)] {
         let ctx = fluxos_egui::new_context();
+        i18n::set_lang(lang);
         let mut app = Calculator::new(&ctx);
         app.history = vec![
             Entry { expr: "12×3".into(), result: "36".into() },
@@ -25,6 +27,10 @@ fn main() {
             Entry { expr: "sin(30)+√16".into(), result: "4,5".into() },
         ];
         app.input = if sci { "2π×cos(60".into() } else { "1250×1,27".into() };
+        if lang == Lang::De {
+            app.input = "1÷0".into();
+            app.error = Some(fluxos_calculator::expr::Error::DivByZero);
+        }
         app.scientific = sci;
         app.angle = Angle::Deg;
         let mut r = Renderer::new(ctx, 1.0);

@@ -108,6 +108,13 @@ fn build(documents: bool) -> Result<FontDefinitions, String> {
     Ok(defs)
 }
 
+/// The font definitions an app sees: the base families, and with `documents`
+/// the document families too (for apps that write the same fonts into files,
+/// such as a PDF export).
+pub fn definitions(documents: bool) -> Result<FontDefinitions, String> {
+    build(documents)
+}
+
 /// Adds the document font families of `fonts.conf` (`doc-sans`, `doc-serif-bold`…)
 /// to a context, for apps that show documents. Returns whether `doc-sans` is there.
 pub fn with_document_fonts(ctx: &egui::Context) -> bool {
@@ -135,6 +142,7 @@ pub fn new_context() -> egui::Context {
         Err(e) => panic!("FluxOS: {e}. Futtasd a build.sh-t, hogy a fontok a meghajtóra kerüljenek."),
     }
     crate::theme::apply(&ctx);
+    crate::apply_settings(&ctx);
     ctx
 }
 

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 OUT="${1:-dist/FluxOS}"
-APPS=(editor calendar photo calculator files sheet writer)
+APPS=(editor calendar photo calculator files sheet writer settings)
 TARGET=wasm32-unknown-unknown
 
 rustup target add "$TARGET" >/dev/null 2>&1 || true
@@ -17,7 +17,7 @@ for a in "${APPS[@]}"; do pkgs+=(-p "fluxos-$a"); done
 cargo build --release --target "$TARGET" "${pkgs[@]}"
 
 mkdir -p "$OUT/apps" "$OUT/data"
-cp host/index.html host/gl.js host/dialogs.js host/worker.js host/host.js host/host.css host/logo.svg "$OUT/"
+cp host/index.html host/gl.js host/dialogs.js host/worker.js host/host.js host/i18n.js host/host.css host/logo.svg "$OUT/"
 # Shared system files (fonts…). FluxOS's own files are refreshed; system/grants.json
 # is written by the host and not part of assets/, so it stays untouched.
 mkdir -p "$OUT/system" "$OUT/files"

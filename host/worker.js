@@ -16,6 +16,10 @@ window.FluxRuntime = function fluxRuntime(port) {
   const ST = { OK: 0, NOT_FOUND: -1, INVALID: -2, DENIED: -3 };
   const EV_DATA_CHANGED = 7;
   const EV_FILES_DONE = 9;
+  const EV_SETTINGS_CHANGED = 12;
+  /** What browser_show opens: PDF, pictures, plain text; at most 64 MB. */
+  const SHOW_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'text/plain'];
+  const SHOW_MAX = 64 * 1024 * 1024;
   const TRASH_DIR = '.lomtar';
   const REQUIRED = ['memory', 'tz_abi_version', 'tz_init', 'tz_resize', 'tz_frame', 'tz_fb_ptr', 'tz_event', 'tz_alloc', 'tz_text'];
   const enc = new TextEncoder();
@@ -30,6 +34,8 @@ window.FluxRuntime = function fluxRuntime(port) {
   let w = 0, h = 0;
   let hostMs = 0;
   let level = 0;            // files: permission level
+  let canSettings = false;  // system:settings permission
+  let canExport = false;    // files:export permission
   let exts = new Set();     // extensions some app handles (open_with)
   let nextReq = 1;
   const data = new Map();   // data/<id>/ copy: path → bytes
@@ -40,6 +46,13 @@ window.FluxRuntime = function fluxRuntime(port) {
   const post = (m, transfer) => port.postMessage(m, transfer || []);
   const mem = () => new Uint8Array(ex.memory.buffer);
   const str = (p, n) => dec.decode(mem().subarray(p, p + n));
+
+  /** The settings the host accepts (the host checks again). */
+  function validSetting(key, value) {
+    if (key === 'lang') return ['hu', 'en', 'de', 'fr'].includes(value);
+    if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
+    return false;
+  }
 
   function safePath(p) {
     if (typeof p !== 'string' || p.length === 0 || p.length > 512) return null;
@@ -148,6 +161,32 @@ window.FluxRuntime = function fluxRuntime(port) {
       post({ t: 'request', kind: 'save', id: rid, name: str(np, nn), filter: str(fp, fn) });
       return rid;
     },
+    settings_set: (kp, kn, vp, vn) => {
+      if (!canSettings) return ST.DENIED;
+      const key = str(kp, kn);
+      let value;
+      try { value = JSON.parse(str(vp, vn)); } catch { return ST.INVALID; }
+      if (!validSetting(key, value)) return ST.INVALID;
+      post({ t: 'settings', key, value });
+      return ST.OK;
+    },
+    // files:export — out of the drive onto the computer (the host does it).
+    file_export: (p, n) => {
+      if (!canExport) return ST.DENIED;
+      const list = str(p, n).split('\n').filter((x) => x !== '').map(safePath);
+      if (list.length === 0 || list.length > 1000 || list.some((x) => x === null)) return ST.INVALID;
+      if (!list.every(canRead)) return ST.DENIED;
+      post({ t: 'export', paths: list });
+      return ST.OK;
+    },
+    browser_show: (bp, bn, mp, mn, print) => {
+      if (!canExport) return ST.DENIED;
+      const mime = str(mp, mn);
+      if (!SHOW_TYPES.includes(mime) || bn > SHOW_MAX) return ST.INVALID;
+      const bytes = mem().slice(bp, bp + bn);
+      post({ t: 'show', mime, print: print !== 0, bytes }, [bytes.buffer]);
+      return ST.OK;
+    },
     open_with: (p, n) => {
       const rel = safePath(str(p, n));
       if (rel === null) return ST.INVALID;
@@ -199,6 +238,8 @@ window.FluxRuntime = function fluxRuntime(port) {
       case 'init': {
         id = m.id;
         level = m.level;
+        canSettings = !!m.settings;
+        canExport = !!m.export;
         exts = new Set(m.exts);
         for (const [p, b] of m.data) data.set(p, b);
         for (const [p, b] of m.system) system.set(p, b);
@@ -253,6 +294,10 @@ window.FluxRuntime = function fluxRuntime(port) {
         for (const p of m.grant || []) grants.add(p);
         results.set(m.id, m.bytes);
         ex.tz_event(EV_FILES_DONE, m.id, m.status, m.bytes.length);
+        break;
+      case 'settings_changed':
+        system.set('settings.json', m.bytes);
+        ex.tz_event(EV_SETTINGS_CHANGED, 0, 0, 0);
         break;
       case 'grants':
         grants.clear();

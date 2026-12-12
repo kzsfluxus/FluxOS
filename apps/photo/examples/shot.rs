@@ -41,6 +41,10 @@ fn picture(w: u32, h: u32) -> Image {
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
+    // FLUXOS_LANG=de renders the shots in that language: it goes into the system settings, as on a drive.
+    if let Ok(lang) = std::env::var("FLUXOS_LANG") {
+        fluxos_egui::sys::test_put_system("settings.json", Some(format!("{{\"lang\": \"{lang}\"}}").as_bytes()));
+    }
     let png_bytes = encode_png(&picture(1200, 800)).unwrap();
     sys::test_put_shared("Képek/Naplemente Diósdon.png", &png_bytes);
     sys::test_put_shared("Képek/Könyvtár bejárat.png", &encode_png(&picture(300, 400)).unwrap());

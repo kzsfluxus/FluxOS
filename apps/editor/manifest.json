@@ -1,6 +1,7 @@
 {
   "id": "editor",
   "name": "Jegyzet",
+  "names": { "en": "Notes", "de": "Notizen", "fr": "Notes" },
   "icon": "icon.svg",
   "version": "0.2.0",
   "abi": 2,

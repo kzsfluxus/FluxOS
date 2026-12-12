@@ -1,11 +1,12 @@
 {
   "id": "sheet",
   "name": "Táblázat",
+  "names": { "en": "Spreadsheet", "de": "Tabelle", "fr": "Tableur" },
   "icon": "icon.svg",
   "version": "0.2.0",
   "abi": 2,
   "entry": "app.wasm",
   "window": { "width": 1060, "height": 640 },
-  "permissions": ["files:write"],
+  "permissions": ["files:write", "files:export"],
   "handles": [{ "ext": ["xlsx", "ods"], "name": "Munkafüzet" }, { "ext": ["csv"], "name": "CSV-táblázat" }]
 }

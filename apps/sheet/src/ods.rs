@@ -3,6 +3,7 @@
 //! alignment, background, number formats and column widths. Writing .ods is
 //! not supported yet (the app saves .xlsx instead).
 
+use fluxos_egui::t;
 use crate::book::{Cell, Formula, HAlign, Sheet, Style, Workbook};
 use crate::eval::{date_serial, Value};
 use crate::format::NumFmt;
@@ -365,17 +366,17 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
     let zip = Archive::open(bytes).map_err(|e| e.to_string())?;
     match zip.read_string("mimetype") {
         Ok(m) if m.trim() == "application/vnd.oasis.opendocument.spreadsheet" => {}
-        Ok(_) => return Err("ez nem OpenDocument-táblázat".into()),
+        Ok(_) => return Err(t("ez nem OpenDocument-táblázat").into()),
         Err(_) => {} // some writers omit it; content.xml decides
     }
     let mut unsupported = BTreeSet::new();
     for name in zip.names() {
         if name.starts_with("Pictures/") {
-            unsupported.insert("képek és rajzok");
+            unsupported.insert(t("képek és rajzok"));
         } else if name.starts_with("Object ") || name.starts_with("ObjectReplacements/") {
-            unsupported.insert("diagramok és beágyazott objektumok");
+            unsupported.insert(t("diagramok és beágyazott objektumok"));
         } else if name.starts_with("Basic/") || name.starts_with("Scripts/") {
-            unsupported.insert("makrók");
+            unsupported.insert(t("makrók"));
         }
     }
     let mut styles = Styles::default();
@@ -440,13 +441,13 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                 }
                 "table-cell" | "covered-table-cell" if sheet.is_some() => {
                     if a.iter().any(|(k, v)| (k == "number-columns-spanned" || k == "number-rows-spanned") && v != "1") {
-                        unsupported.insert("egyesített cellák");
+                        unsupported.insert(t("egyesített cellák"));
                     }
                     in_cell = Some((a.clone(), String::new(), false));
                 }
                 "annotation" => {
                     depth_annotation += 1;
-                    unsupported.insert("megjegyzések");
+                    unsupported.insert(t("megjegyzések"));
                 }
                 "p" if in_cell.is_some() && depth_annotation == 0 => {
                     if let Some((_, text, any)) = in_cell.as_mut() {
@@ -473,16 +474,16 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
                     }
                 }
                 "frame" if sheet.is_some() => {
-                    unsupported.insert("képek és rajzok");
+                    unsupported.insert(t("képek és rajzok"));
                 }
                 "conditional-formats" | "conditional-format" => {
-                    unsupported.insert("feltételes formázás");
+                    unsupported.insert(t("feltételes formázás"));
                 }
                 "content-validations" => {
-                    unsupported.insert("adatérvényesítés");
+                    unsupported.insert(t("adatérvényesítés"));
                 }
                 "data-pilot-tables" => {
-                    unsupported.insert("kimutatások");
+                    unsupported.insert(t("kimutatások"));
                 }
                 _ => {}
             },
@@ -572,7 +573,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Loaded, String> {
         }
     }
     if book.sheets.is_empty() {
-        return Err("a fájlban nincs munkalap".into());
+        return Err(t("a fájlban nincs munkalap").into());
     }
     book.recalc_all();
     book.dirty = false;

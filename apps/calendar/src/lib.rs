@@ -9,14 +9,23 @@ pub mod events;
 pub mod holidays;
 pub mod ics;
 
+use fluxos_egui::i18n::{self, Catalog, Lang};
+use fluxos_egui::{t, tf, FileErrorText};
 use egui::{Align, Align2, Color32, FontId, Key, Layout, Modifiers, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use events::{fmt_time, local_minutes, minutes_text, parse_time, Event, Freq, Repeat, Store};
 use fluxos_egui::files::{self, Error, Pending};
 use fluxos_egui::theme::{self, palette};
-use fluxos_egui::time::{self, Date, MONTHS_HU, WEEKDAYS_HU_SHORT};
+use fluxos_egui::locale;
+use fluxos_egui::time::{self, Date};
 use fluxos_egui::{sys, EguiApp};
 
-const WEEKDAYS_HU: [&str; 7] = ["hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap"];
+/// Translations of this app's texts (the Hungarian text is the key).
+pub const CATALOGS: [Catalog; 3] = [
+    Catalog { lang: Lang::En, text: include_str!("../lang/en.txt") },
+    Catalog { lang: Lang::De, text: include_str!("../lang/de.txt") },
+    Catalog { lang: Lang::Fr, text: include_str!("../lang/fr.txt") },
+];
+
 const WEEKEND_BG: Color32 = Color32::from_rgb(0x23, 0x27, 0x2e);
 const ENTRY_ID: &str = "naptar-entry";
 const HOUR_H: f32 = 44.0;
@@ -30,41 +39,33 @@ pub enum View {
 }
 
 pub fn month_title(d: Date) -> String {
-    format!("{}. {}", d.year, MONTHS_HU[d.month as usize - 1])
+    locale::month_year(i18n::lang(), d.year, d.month)
 }
 
 pub fn day_title(d: Date) -> String {
-    format!("{}. {} {}.", d.year, MONTHS_HU[d.month as usize - 1], d.day)
+    locale::date_long(i18n::lang(), d)
 }
 
-/// "2026. dec. 7–13." / "2026. dec. 28. – 2027. jan. 3."
+/// "2026. dec. 7–13." / "2026. dec. 28. – 2027. jan. 3." (and the other languages' forms).
 pub fn week_title(monday: Date) -> String {
-    let sun = monday.add_days(6);
-    let short = |d: Date| MONTHS_HU[d.month as usize - 1].chars().take(3).collect::<String>();
-    if monday.year != sun.year {
-        format!("{}. {}. {}. – {}. {}. {}.", monday.year, short(monday), monday.day, sun.year, short(sun), sun.day)
-    } else if monday.month != sun.month {
-        format!("{}. {}. {}. – {}. {}.", monday.year, short(monday), monday.day, short(sun), sun.day)
-    } else {
-        format!("{}. {}. {}–{}.", monday.year, short(monday), monday.day, sun.day)
-    }
+    locale::date_range(i18n::lang(), monday, monday.add_days(6))
 }
 
 pub fn remind_text(r: Option<u32>) -> String {
     match r {
-        None => "Nincs".into(),
-        Some(0) => "Kezdéskor".into(),
-        Some(m) => format!("{} előtte", minutes_text(m)),
+        None => t("Nincs").into(),
+        Some(0) => t("Kezdéskor").into(),
+        Some(m) => tf("{0} előtte", &[&minutes_text(m)]),
     }
 }
 
 fn freq_text(f: Option<Freq>) -> &'static str {
     match f {
-        None => "Nem ismétlődik",
-        Some(Freq::Daily) => "Naponta",
-        Some(Freq::Weekly) => "Hetente",
-        Some(Freq::Monthly) => "Havonta",
-        Some(Freq::Yearly) => "Évente",
+        None => t("Nem ismétlődik"),
+        Some(Freq::Daily) => t("Naponta"),
+        Some(Freq::Weekly) => t("Hetente"),
+        Some(Freq::Monthly) => t("Havonta"),
+        Some(Freq::Yearly) => t("Évente"),
     }
 }
 
@@ -135,19 +136,19 @@ impl EditForm {
     pub fn to_event(&self) -> Result<Event, &'static str> {
         let text = self.text.trim();
         if text.is_empty() {
-            return Err("Adj nevet az eseménynek.");
+            return Err(t("Adj nevet az eseménynek."));
         }
-        let date = Date::parse_iso(self.date.trim()).ok_or("A dátum formája: ÉÉÉÉ-HH-NN.")?;
+        let date = Date::parse_iso(self.date.trim()).ok_or(t("A dátum formája: ÉÉÉÉ-HH-NN."))?;
         let (time, end) = if self.all_day {
             (None, None)
         } else {
-            let start = parse_time(&self.start).ok_or("A kezdés formája: ÓÓ:PP.")?;
+            let start = parse_time(&self.start).ok_or(t("A kezdés formája: ÓÓ:PP."))?;
             let end = match self.end.trim() {
                 "" => None,
-                s => Some(parse_time(s).ok_or("A befejezés formája: ÓÓ:PP.")?),
+                s => Some(parse_time(s).ok_or(t("A befejezés formája: ÓÓ:PP."))?),
             };
             if end.is_some_and(|e| e <= start) {
-                return Err("A befejezés legyen a kezdés után.");
+                return Err(t("A befejezés legyen a kezdés után."));
             }
             (Some(start), end)
         };
@@ -155,9 +156,9 @@ impl EditForm {
             None => None,
             Some(freq) => {
                 let until = if self.until_on {
-                    let u = Date::parse_iso(self.until.trim()).ok_or("A sorozat vége: ÉÉÉÉ-HH-NN.")?;
+                    let u = Date::parse_iso(self.until.trim()).ok_or(t("A sorozat vége: ÉÉÉÉ-HH-NN."))?;
                     if u < date {
-                        return Err("A sorozat vége nem lehet a kezdő nap előtt.");
+                        return Err(t("A sorozat vége nem lehet a kezdő nap előtt."));
                     }
                     Some(u)
                 } else {
@@ -182,6 +183,8 @@ pub struct Calendar {
     /// Reminders are checked up to here (local minutes since 1970).
     last_check: i64,
     scroll_to_morning: bool,
+    /// Width left for the title beside the header buttons in the last frame.
+    title_room: f32,
     picking: Option<Pending<Vec<String>>>,
     reading: Option<Pending<Vec<u8>>>,
     exporting: Option<Pending<String>>,
@@ -268,15 +271,15 @@ impl Calendar {
     pub fn import_text(&mut self, text: &str) {
         let (events, rep) = ics::parse(text, sys::tz_offset_min());
         let added = self.store.import(events);
-        let mut msg = format!("{added} esemény importálva");
+        let mut msg = tf("{0} esemény importálva", &[&added]);
         if rep.events > added {
-            msg.push_str(&format!(", {} már megvolt", rep.events - added));
+            msg.push_str(&tf(", {0} már megvolt", &[&(rep.events - added)]));
         }
         if rep.simplified > 0 {
-            msg.push_str(&format!(", {} ismétlődése egyszerűsítve", rep.simplified));
+            msg.push_str(&tf(", {0} ismétlődése egyszerűsítve", &[&rep.simplified]));
         }
         if rep.skipped > 0 {
-            msg.push_str(&format!(", {} kihagyva", rep.skipped));
+            msg.push_str(&tf(", {0} kihagyva", &[&rep.skipped]));
         }
         self.status = msg;
     }
@@ -293,7 +296,7 @@ impl Calendar {
                     }
                 }
                 Err(Error::Cancelled) => {}
-                Err(e) => self.status = format!("Import: {}", e.message()),
+                Err(e) => self.status = tf("Import: {0}", &[&e.text()]),
             }
         }
         if let Some(r) = self.reading.as_mut().and_then(Pending::poll) {
@@ -301,7 +304,7 @@ impl Calendar {
             changed = true;
             match r {
                 Ok(bytes) => self.import_text(&String::from_utf8_lossy(&bytes)),
-                Err(e) => self.status = format!("Import: {}", e.message()),
+                Err(e) => self.status = tf("Import: {0}", &[&e.text()]),
             }
         }
         if let Some(r) = self.exporting.as_mut().and_then(Pending::poll) {
@@ -316,7 +319,7 @@ impl Calendar {
                     self.writing = Some((path.clone(), files::write(&path, text.as_bytes())));
                 }
                 Err(Error::Cancelled) => {}
-                Err(e) => self.status = format!("Export: {}", e.message()),
+                Err(e) => self.status = tf("Export: {0}", &[&e.text()]),
             }
         }
         if let Some((path, p)) = self.writing.as_mut() {
@@ -325,8 +328,8 @@ impl Calendar {
                 self.writing = None;
                 changed = true;
                 self.status = match r {
-                    Ok(()) => format!("{} esemény exportálva: {path}", self.store.events.len()),
-                    Err(e) => format!("Export: {}", e.message()),
+                    Ok(()) => tf("{0} esemény exportálva: {1}", &[&self.store.events.len(), &path]),
+                    Err(e) => tf("Export: {0}", &[&e.text()]),
                 };
             }
         }
@@ -355,38 +358,54 @@ impl Calendar {
     }
 
     fn header(&mut self, ui: &mut egui::Ui) {
+        let title = match self.view {
+            View::Month => month_title(self.month()),
+            View::Week => week_title(self.week_start()),
+            View::Day => locale::date_long_weekday(i18n::lang(), self.selected),
+        };
+        // The title shares the row with the buttons when it fits there, at the small text
+        // size at least (the room is measured each frame); otherwise it gets a row of its own.
+        let wide = ui.fonts_mut(|f| f.layout_no_wrap(title.clone(), FontId::proportional(theme::HEADING), palette::FG).size().x);
+        let own_row = wide * theme::SMALL / theme::HEADING > self.title_room;
+        if own_row {
+            ui.add(egui::Label::new(RichText::new(title.clone()).size(theme::HEADING).color(palette::FG)).truncate());
+        }
         ui.horizontal(|ui| {
-            let title = match self.view {
-                View::Month => month_title(self.month()),
-                View::Week => week_title(self.week_start()),
-                View::Day => format!("{}, {}", day_title(self.selected), WEEKDAYS_HU[self.selected.weekday() as usize]),
-            };
-            ui.label(RichText::new(title).size(theme::HEADING).color(palette::FG));
+            // Buttons first, from the right; the title gets what is left.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Export…").on_hover_text("Az összes esemény .ics fájlba").clicked() {
+                if ui.button("Export…").on_hover_text(t("Az összes esemény .ics fájlba")).clicked() {
                     self.export_dialog();
                 }
-                if ui.button("Import…").on_hover_text(".ics fájl beolvasása").clicked() {
+                if ui.button("Import…").on_hover_text(t(".ics fájl beolvasása")).clicked() {
                     self.import_dialog();
                 }
                 ui.separator();
-                if ui.button("▶").on_hover_text("Előre (PageDown)").clicked() {
+                if ui.button("▶").on_hover_text(t("Előre (PageDown)")).clicked() {
                     self.step(1);
                 }
-                if ui.button("Ma").clicked() {
+                if ui.button(t("Ma")).clicked() {
                     self.select(self.today);
                     self.scroll_to_morning = true;
                 }
-                if ui.button("◀").on_hover_text("Vissza (PageUp)").clicked() {
+                if ui.button("◀").on_hover_text(t("Vissza (PageUp)")).clicked() {
                     self.step(-1);
                 }
                 ui.separator();
-                for (v, label) in [(View::Day, "Nap"), (View::Week, "Hét"), (View::Month, "Hónap")] {
+                for (v, label) in [(View::Day, t("Nap")), (View::Week, t("Hét")), (View::Month, t("Hónap"))] {
                     if ui.add(egui::Button::new(label).selected(self.view == v)).clicked() && self.view != v {
                         self.view = v;
                         self.scroll_to_morning = true;
                     }
                 }
+                self.title_room = ui.available_width();
+                if own_row {
+                    return;
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    // A smaller size if needed, down to the small text size.
+                    let size = if wide > ui.available_width() { (theme::HEADING * ui.available_width() / wide).max(theme::SMALL) } else { theme::HEADING };
+                    ui.add(egui::Label::new(RichText::new(title).size(size).color(palette::FG)).truncate());
+                });
             });
         });
     }
@@ -398,10 +417,10 @@ impl Calendar {
         let head_h = 24.0;
         let cw = area.width() / 7.0;
         let ch = ((area.height() - head_h) / 6.0).max(1.0);
-        for (i, name) in WEEKDAYS_HU_SHORT.iter().enumerate() {
+        for i in 0..7 {
             let col = if i >= 5 { palette::ACCENT } else { palette::MUTED };
             let c = egui::pos2(area.left() + (i as f32 + 0.5) * cw, area.top() + head_h / 2.0);
-            p.text(c, Align2::CENTER_CENTER, *name, FontId::proportional(theme::SMALL), col);
+            p.text(c, Align2::CENTER_CENTER, locale::weekday_short(i18n::lang(), i), FontId::proportional(theme::SMALL), col);
         }
 
         let first = self.month();
@@ -451,7 +470,7 @@ impl Calendar {
             let max_lines = ((cell.bottom() - 3.0 - top) / line_h).floor().max(0.0) as usize;
             for (k, label) in labels.iter().enumerate().take(max_lines) {
                 let text = if k + 1 == max_lines && labels.len() > max_lines {
-                    format!("+{} további", labels.len() - k)
+                    tf("+{0} további", &[&(labels.len() - k)])
                 } else {
                     label.clone()
                 };
@@ -488,7 +507,7 @@ impl Calendar {
         let hp = ui.painter_at(head);
         for (i, d) in days.iter().enumerate() {
             let x = head.left() + label_w + i as f32 * col_w;
-            let txt = format!("{} {}.", WEEKDAYS_HU_SHORT[d.weekday() as usize], d.day);
+            let txt = locale::weekday_day(i18n::lang(), *d);
             let col = if *d == self.today { palette::ACCENT_LIGHT } else if d.weekday() >= 5 { palette::ACCENT } else { palette::MUTED };
             hp.text(egui::pos2(x + col_w / 2.0, head.center().y), Align2::CENTER_CENTER, txt, small.clone(), col);
         }
@@ -514,7 +533,7 @@ impl Calendar {
         let (strip, strip_resp) = ui.allocate_exact_size(Vec2::new(full.width(), rows as f32 * (chip_h + 2.0) + 6.0), Sense::click());
         let sp = ui.painter_at(strip);
         sp.rect_filled(strip, 0.0, palette::PANEL);
-        sp.text(egui::pos2(strip.left() + label_w - 6.0, strip.top() + 4.0), Align2::RIGHT_TOP, "egész\nnap", FontId::proportional(10.0), palette::MUTED);
+        sp.text(egui::pos2(strip.left() + label_w - 6.0, strip.top() + 4.0), Align2::RIGHT_TOP, t("egész\nnap"), FontId::proportional(10.0), palette::MUTED);
         let strip_click = strip_resp.clicked().then(|| strip_resp.interact_pointer_pos()).flatten();
         for (c, chips) in all_day.iter().enumerate() {
             let x = strip.left() + label_w + c as f32 * col_w;
@@ -642,7 +661,7 @@ impl Calendar {
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(8.0);
             let w = ui.available_width();
-            let field = ui.add(egui::TextEdit::singleline(&mut self.entry).id_salt(ENTRY_ID).hint_text("8:30 Fogorvos").desired_width(w));
+            let field = ui.add(egui::TextEdit::singleline(&mut self.entry).id_salt(ENTRY_ID).hint_text(t("8:30 Fogorvos")).desired_width(w));
             if field.lost_focus() {
                 if ui.input(|i| i.key_pressed(Key::Enter)) {
                     self.add_entry();
@@ -655,9 +674,9 @@ impl Calendar {
                 field.request_focus();
             }
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Gyors bevitel (Enter)").size(theme::SMALL).color(palette::MUTED));
+                ui.label(RichText::new(t("Gyors bevitel (Enter)")).size(theme::SMALL).color(palette::MUTED));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("Részletes…").on_hover_text("Ismétlődés, emlékeztető, befejezés").clicked() {
+                    if ui.small_button(t("Részletes…")).on_hover_text(t("Ismétlődés, emlékeztető, befejezés")).clicked() {
                         let mut f = EditForm::new_on(d, parse_time(self.entry.split(' ').next().unwrap_or("")));
                         if let Some((_, text)) = events::parse_entry(&self.entry) {
                             f.text = text;
@@ -675,9 +694,9 @@ impl Calendar {
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 ui.add_space(8.0);
                 ui.label(RichText::new(day_title(d)).size(theme::HEADING).color(palette::FG));
-                ui.label(RichText::new(WEEKDAYS_HU[d.weekday() as usize]).color(palette::MUTED));
+                ui.label(RichText::new(locale::weekday(i18n::lang(), d.weekday())).color(palette::MUTED));
                 if let Some(h) = holidays::holiday(d) {
-                    let t = if h.day_off { format!("{} · munkaszüneti nap", h.name) } else { h.name.to_string() };
+                    let t = if h.day_off { tf("{0} · munkaszüneti nap", &[&h.name]) } else { h.name.to_string() };
                     ui.label(RichText::new(t).color(palette::ACCENT_LIGHT));
                 }
                 ui.add_space(10.0);
@@ -685,7 +704,7 @@ impl Calendar {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     let items = self.store.day(d);
                     if items.is_empty() {
-                        ui.label(RichText::new("Nincs esemény.").color(palette::MUTED));
+                        ui.label(RichText::new(t("Nincs esemény.")).color(palette::MUTED));
                     }
                     for (idx, e) in items {
                         let resp = egui::Frame::new()
@@ -699,7 +718,7 @@ impl Calendar {
                                         ui.label(RichText::new(t).color(palette::ACCENT_LIGHT));
                                     }
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        let tip = if e.repeat.is_some() { "Csak ez az alkalom törlése" } else { "Törlés" };
+                                        let tip = if e.repeat.is_some() { t("Csak ez az alkalom törlése") } else { t("Törlés") };
                                         if ui.small_button("×").on_hover_text(tip).clicked() {
                                             delete = Some(idx);
                                         }
@@ -734,7 +753,7 @@ impl Calendar {
     fn edit_dialog(&mut self, ctx: &egui::Context) {
         let Some(f) = self.editing.as_mut() else { return };
         let (mut save, mut cancel, mut delete_all, mut delete_one) = (false, false, false, false);
-        let title = if f.uid.is_some() { "Esemény szerkesztése" } else { "Új esemény" };
+        let title = if f.uid.is_some() { t("Esemény szerkesztése") } else { t("Új esemény") };
         egui::Window::new(title)
             .frame(egui::Frame::window(&ctx.global_style()).fill(palette::PANEL))
             .collapsible(false)
@@ -742,18 +761,18 @@ impl Calendar {
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 egui::Grid::new("cal-edit").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-                    ui.label("Megnevezés");
+                    ui.label(t("Megnevezés"));
                     let r = ui.add(egui::TextEdit::singleline(&mut f.text).desired_width(260.0));
                     if std::mem::take(&mut f.focus) {
                         r.request_focus();
                     }
                     ui.end_row();
-                    ui.label("Dátum");
-                    ui.add(egui::TextEdit::singleline(&mut f.date).hint_text("ÉÉÉÉ-HH-NN").desired_width(110.0));
+                    ui.label(t("Dátum"));
+                    ui.add(egui::TextEdit::singleline(&mut f.date).hint_text(t("ÉÉÉÉ-HH-NN")).desired_width(110.0));
                     ui.end_row();
-                    ui.label("Idő");
+                    ui.label(t("Idő"));
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut f.all_day, "Egész napos");
+                        ui.checkbox(&mut f.all_day, t("Egész napos"));
                         if !f.all_day {
                             ui.add(egui::TextEdit::singleline(&mut f.start).hint_text("09:00").desired_width(64.0));
                             ui.label("–");
@@ -761,7 +780,7 @@ impl Calendar {
                         }
                     });
                     ui.end_row();
-                    ui.label("Ismétlődés");
+                    ui.label(t("Ismétlődés"));
                     ui.horizontal(|ui| {
                         egui::ComboBox::from_id_salt("cal-freq").selected_text(freq_text(f.freq)).show_ui(ui, |ui| {
                             for v in [None, Some(Freq::Daily), Some(Freq::Weekly), Some(Freq::Monthly), Some(Freq::Yearly)] {
@@ -769,26 +788,26 @@ impl Calendar {
                             }
                         });
                         if let Some(freq) = f.freq {
-                            ui.label("minden");
+                            ui.label(t("minden"));
                             ui.add(egui::DragValue::new(&mut f.interval).range(1..=99));
                             ui.label(match freq {
-                                Freq::Daily => ". napon",
-                                Freq::Weekly => ". héten",
-                                Freq::Monthly => ". hónapban",
-                                Freq::Yearly => ". évben",
+                                Freq::Daily => t(". napon"),
+                                Freq::Weekly => t(". héten"),
+                                Freq::Monthly => t(". hónapban"),
+                                Freq::Yearly => t(". évben"),
                             });
                         }
                     });
                     ui.end_row();
                     if f.freq.is_some() {
-                        ui.label("Vége");
+                        ui.label(t("Vége"));
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut f.until_on, "eddig:");
-                            ui.add_enabled(f.until_on, egui::TextEdit::singleline(&mut f.until).hint_text("ÉÉÉÉ-HH-NN").desired_width(110.0));
+                            ui.checkbox(&mut f.until_on, t("eddig:"));
+                            ui.add_enabled(f.until_on, egui::TextEdit::singleline(&mut f.until).hint_text(t("ÉÉÉÉ-HH-NN")).desired_width(110.0));
                         });
                         ui.end_row();
                     }
-                    ui.label("Emlékeztető");
+                    ui.label(t("Emlékeztető"));
                     egui::ComboBox::from_id_salt("cal-remind").selected_text(remind_text(f.remind)).show_ui(ui, |ui| {
                         for v in REMIND_CHOICES {
                             ui.selectable_value(&mut f.remind, v, remind_text(v));
@@ -801,19 +820,19 @@ impl Calendar {
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.add(theme::primary_button("Mentés")).clicked() {
+                    if ui.add(theme::primary_button(t("Mentés"))).clicked() {
                         save = true;
                     }
-                    if ui.button("Mégse").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    if ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                         cancel = true;
                     }
                     if f.uid.is_some() {
                         ui.separator();
-                        let label = if f.freq.is_some() { "Sorozat törlése" } else { "Törlés" };
+                        let label = if f.freq.is_some() { t("Sorozat törlése") } else { t("Törlés") };
                         if ui.button(RichText::new(label).color(palette::DANGER)).clicked() {
                             delete_all = true;
                         }
-                        if f.freq.is_some() && ui.button("Csak ez az alkalom").on_hover_text(format!("Csak {} törlése", f.occurrence.iso())).clicked() {
+                        if f.freq.is_some() && ui.button(t("Csak ez az alkalom")).on_hover_text(tf("Csak {0} törlése", &[&f.occurrence.iso()])).clicked() {
                             delete_one = true;
                         }
                     }
@@ -845,9 +864,14 @@ fn one_line(text: String, font: FontId, width: f32, color: Color32) -> egui::tex
 }
 
 impl EguiApp for Calendar {
+    fn settings_changed(&mut self) {
+        sys::set_title(t("Naptár"));
+    }
+
     fn new(_ctx: &egui::Context) -> Self {
+        i18n::register(&CATALOGS);
         let now = time::now_local();
-        sys::set_title("Naptár");
+        sys::set_title(t("Naptár"));
         Calendar {
             store: Store::load(),
             view: View::Month,
@@ -860,6 +884,7 @@ impl EguiApp for Calendar {
             // Reminders from before the start are not shown afterwards.
             last_check: local_minutes(now.date, now.hour * 60 + now.minute),
             scroll_to_morning: true,
+            title_room: f32::INFINITY,
             picking: None,
             reading: None,
             exporting: None,
@@ -915,6 +940,24 @@ fluxos_egui::egui_app!(Calendar);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titles_follow_the_language() {
+        i18n::register(&CATALOGS);
+        i18n::set_lang(Lang::En);
+        assert_eq!(month_title(Date::new(2026, 12, 1)), "December 2026");
+        assert_eq!(week_title(Date::new(2026, 12, 7)), "7–13 Dec 2026");
+        i18n::set_lang(Lang::De);
+        assert_eq!(day_title(Date::new(2026, 12, 24)), "24. Dezember 2026");
+        assert_eq!(holidays::holiday(Date::new(2026, 12, 24)).unwrap().name, "Heiligabend");
+        i18n::set_lang(Lang::Hu);
+    }
+
+    #[test]
+    fn every_text_is_translated() {
+        let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
 
     #[test]
     fn titles() {

@@ -2,6 +2,7 @@
 //! documents (one per tab), saving, and the one-time copy of v1 notes from
 //! data/editor/.
 
+use fluxos_egui::{t, tf, FileErrorText};
 use crate::text::{decode, Encoding};
 use fluxos_egui::data;
 use fluxos_egui::files::{self, Entry, Error, Pending};
@@ -74,10 +75,10 @@ pub fn is_note(name: &str) -> bool {
 pub fn note_name(raw: &str) -> Result<String, &'static str> {
     let n = raw.trim();
     if n.is_empty() {
-        return Err("A név nem lehet üres.");
+        return Err(t("A név nem lehet üres."));
     }
     if n.contains('/') || n.contains('\\') || n.starts_with('.') {
-        return Err("A név nem tartalmazhat / vagy \\ jelet, és nem kezdődhet ponttal.");
+        return Err(t("A név nem tartalmazhat / vagy \\ jelet, és nem kezdődhet ponttal."));
     }
     Ok(if is_note(n) { n.to_string() } else { format!("{n}.txt") })
 }
@@ -143,7 +144,7 @@ impl Notes {
         if self.opening.iter().any(|(p, _)| p == path) {
             return;
         }
-        self.status = format!("Megnyitás: {path}");
+        self.status = tf("Megnyitás: {0}", &[&path]);
         self.opening.push((path.to_string(), files::read(path)));
     }
 
@@ -232,7 +233,7 @@ impl Notes {
     pub fn new_note(&mut self, raw: &str) -> Result<(), &'static str> {
         let name = note_name(raw)?;
         if self.notes.iter().any(|e| e.name == name) {
-            return Err("Már van ilyen nevű jegyzet.");
+            return Err(t("Már van ilyen nevű jegyzet."));
         }
         let path = format!("{FOLDER}/{name}");
         self.creating = Some((path.clone(), files::write(&path, b"")));
@@ -259,7 +260,7 @@ impl Notes {
         }
         let _ = data::write(MIGRATED_FLAG, b"");
         if n > 0 {
-            self.status = format!("{n} korábbi jegyzet átmásolva a Jegyzetek mappába");
+            self.status = tf("{0} korábbi jegyzet átmásolva a Jegyzetek mappába", &[&n]);
         }
     }
 
@@ -290,7 +291,7 @@ impl Notes {
             self.mkdir = None;
             if let Err(e) = r {
                 if e != Error::Exists {
-                    self.status = format!("A Jegyzetek mappa nem hozható létre: {}", e.message());
+                    self.status = tf("A Jegyzetek mappa nem hozható létre: {0}", &[&e.text()]);
                 }
             }
             self.stage = Stage::Migrate;
@@ -306,7 +307,7 @@ impl Notes {
                     entries.sort_by_key(|e| e.name.to_lowercase());
                     self.notes = entries;
                 }
-                Err(e) => self.status = format!("A jegyzetek nem olvashatók: {}", e.message()),
+                Err(e) => self.status = tf("A jegyzetek nem olvashatók: {0}", &[&e.text()]),
             }
             if self.stage == Stage::Migrate {
                 self.migrate();
@@ -342,11 +343,11 @@ impl Notes {
                     let (text, encoding) = decode(&bytes);
                     self.status = match encoding {
                         Encoding::Utf8 => String::new(),
-                        Encoding::Windows1250 => "Windows-1250 kódolású fájl; mentéskor UTF-8 lesz".into(),
+                        Encoding::Windows1250 => t("Windows-1250 kódolású fájl; mentéskor UTF-8 lesz").into(),
                     };
                     self.add_doc(path, text, encoding);
                 }
-                Err(e) => self.status = format!("{path}: {}", e.message()),
+                Err(e) => self.status = format!("{path}: {}", e.text()),
             }
         }
         let mut written = Vec::new();
@@ -365,12 +366,12 @@ impl Notes {
                         d.saved = text;
                         d.encoding = Encoding::Utf8;
                     }
-                    self.status = "Mentve".into();
+                    self.status = t("Mentve").into();
                     if path.starts_with(&format!("{FOLDER}/")) && !self.notes.iter().any(|e| path.ends_with(&e.name)) {
                         self.refresh();
                     }
                 }
-                Err(e) => self.status = format!("Mentési hiba ({path}): {}", e.message()),
+                Err(e) => self.status = tf("Mentési hiba ({0}): {1}", &[&path, &e.text()]),
             }
             if let Some(k) = self.queued.iter().position(|(p, _)| *p == path) {
                 let (p, t) = self.queued.remove(k);
@@ -385,10 +386,10 @@ impl Notes {
                 match r {
                     Ok(()) => {
                         self.add_doc(path, String::new(), Encoding::Utf8);
-                        self.status = "Új jegyzet".into();
+                        self.status = t("Új jegyzet").into();
                         self.refresh();
                     }
-                    Err(e) => self.status = format!("Nem hozható létre: {}", e.message()),
+                    Err(e) => self.status = tf("Nem hozható létre: {0}", &[&e.text()]),
                 }
             }
         }
@@ -402,7 +403,7 @@ impl Notes {
                     }
                 }
                 Err(Error::Cancelled) => {}
-                Err(e) => self.status = format!("Megnyitás: {}", e.message()),
+                Err(e) => self.status = tf("Megnyitás: {0}", &[&e.text()]),
             }
         }
         if let Some(r) = self.saving_as.as_mut().and_then(|(_, p)| p.poll()) {
@@ -411,7 +412,7 @@ impl Notes {
             match r {
                 Ok(path) => self.finish_save_as(uid, path),
                 Err(Error::Cancelled) => {}
-                Err(e) => self.status = format!("Mentés másként: {}", e.message()),
+                Err(e) => self.status = tf("Mentés másként: {0}", &[&e.text()]),
             }
         }
         changed
