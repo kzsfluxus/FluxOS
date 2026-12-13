@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS kézikönyv",
     "subtitle": "Felhasználói kézikönyv",
     "tagline": "Zsebben hordható operációs rendszer, amely egy mappából fut a böngészőben",
-    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf, teendők, zip-archívumok",
+    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf, teendők, zip-archívumok, zene",
     "footer": "FluxOS — felhasználói kézikönyv",
     "contents": "Tartalom",
     "figure": "{n}. ábra – {text}",
@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. Mi a FluxOS?"),
     ("p", "A FluxOS egy kicsi, hordozható munkakörnyezet: egy mappa, amelyet pendrive-on, külső lemezen vagy bármelyik gép "
           "lemezén tarthatsz, és a böngészőben indíthatsz el. Saját asztala, ablakai és appjai vannak: fájlkezelő, jegyzettömb, "
-          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő, kereső, teendőlista és archívumkezelő. Semmit sem kell telepíteni, és a munkád a "
+          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő, kereső, teendőlista, archívumkezelő és zenelejátszó. Semmit sem kell telepíteni, és a munkád a "
           "mappában marad: ha a pendrive-ot egy másik géphez viszed, ott folytathatod, ahol abbahagytad."),
     ("p", "Az appok egymástól elszigetelten futnak: csak ahhoz férnek hozzá, amihez engedélyt adtál, és fájl csak akkor kerül "
           "ki a gépedre, ha te kéred (letöltés, nyomtatás)."),
@@ -229,6 +229,16 @@ DOC = [
         'Csak a zip formátumot kezeli: a jelszóval védett és a 4 GB-nál nagyobb (ZIP64) zip-fájlokat, valamint a RAR- és 7z-archívumokat nem tudja megnyitni.',
     ]),
 
+    ('app', 'Zenelejátszó', 'Zenehallgatás a Dokumentumok/Zene mappából, lejátszási sorral.'),
+    ('shot', 'app:music.png', 'Zenelejátszó: balra a zenetár, jobbra a borító és a lejátszási sor, alul a vezérlők'),
+    ("bullets", [
+        'A zenetár a <b>Dokumentumok/Zene</b> mappa összes hangfájlja, az almappákkal együtt (mp3, m4a, ogg, opus, flac, wav). A mappát az app az első indításkor létrehozza: ide másold a zenéidet. A címet, az előadót, az albumot és a borítót a fájlokba írt címkékből olvassa ki; ha nincs címke, a fájlnév lesz a cím.',
+        'Ha duplán kattintasz egy számra, a zenetár (a keresésnek megfelelően szűrve) onnantól a lejátszási sorba kerül, és megszólal. Jobb egérgombbal a <b>Hozzáadás a sorhoz</b> a sor végére teszi a számot. A Fájlkezelőben dupla kattintással megnyitott hangfájl is a sorba kerül, akkor is, ha nem a Zene mappában van.',
+        'Alul: előző szám, lejátszás/szünet, következő szám, a csúszkával a számon belül ugorhatsz; <b>Keverés</b>, <b>Ismétlés</b> (ki / mind / egy szám) és hangerő. A szóköz is elindítja és megállítja a lejátszást.',
+        'A zene akkor is szól, ha az ablakot kis méretre teszed, vagy másik böngészőlapra váltasz; a billentyűzet médiagombjai és a rendszer médiapanelje is vezérlik. Az ablak bezárásakor a lejátszás leáll. A sort, a számot, a helyet és a hangerőt megjegyzi: legközelebb szünetelve ott folytatja, ahol abbahagytad.',
+        'Az M4A- és WAV-fájlok címkéit nem olvassa ki, ezeknél a fájlnév a cím. A széfben lévő zene a széf bezárásakor leáll.',
+    ]),
+
     ("app", "Fotó", "Képek megtekintése és egyszerű szerkesztése (PNG, JPEG). A képek a Dokumentumok/Képek mappában vannak."),
     ("shot", "app:photo-edited.png", "Fotó: vágás közben; jobbra a korrekció és a méret"),
     ("bullets", [
@@ -420,6 +430,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Ami még készül"),
-    ("p", "A következő lépések: a széfre épülő jelszókezelő, valamint új appok: "
-          "e-könyv-olvasó és zenelejátszó."),
+    ("p", "A következő lépések: a széfre épülő jelszókezelő, valamint egy új app, "
+          "az e-könyv-olvasó."),
 ]

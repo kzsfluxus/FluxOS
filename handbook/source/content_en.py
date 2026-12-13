@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS user manual",
     "subtitle": "User manual",
     "tagline": "A pocket operating system that runs from a folder in your browser",
-    "status": "Status: 13 December 2026 · office apps, PDF export, four languages, downloads, backup, search, encrypted vault, to-do list, zip archives",
+    "status": "Status: 13 December 2026 · office apps, PDF export, four languages, downloads, backup, search, encrypted vault, to-do list, zip archives, music",
     "footer": "FluxOS — user manual",
     "contents": "Contents",
     "figure": "Figure {n}: {text}",
@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. What is FluxOS?"),
     ("p", "FluxOS is a small, portable working environment: a folder that you can keep on a USB stick, an external drive or "
           "the disk of any computer, and start in your browser. It has its own desktop, windows and apps: a file manager, a "
-          "notepad, a calendar, a photo editor, a calculator, a spreadsheet, a word processor, a search tool, a to-do list and an archive manager. There is nothing to install, "
+          "notepad, a calendar, a photo editor, a calculator, a spreadsheet, a word processor, a search tool, a to-do list, an archive manager and a music player. There is nothing to install, "
           "and your work stays in the folder: take the USB stick to another computer and carry on where you left off."),
     ("p", "The apps are isolated from one another: they can only reach what you have given them permission for, and files "
           "only leave FluxOS for your computer when you ask (download, print)."),
@@ -228,6 +228,16 @@ DOC = [
         'Only the zip format is supported: password-protected zip files, those over 4 GB (ZIP64), and RAR and 7z archives cannot be opened.',
     ]),
 
+    ('app', 'Music', 'Listen to music from the Documents/Zene folder, with a play queue.'),
+    ('shot', 'app:music.png', 'Music: the library on the left, the cover and the queue on the right, the controls at the bottom'),
+    ("bullets", [
+        'The library is every sound file in the <b>Documents/Zene</b> folder, subfolders included (mp3, m4a, ogg, opus, flac, wav). The app creates the folder the first time it starts: copy your music into it. Title, artist, album and cover come from the tags in the files; without tags, the file name becomes the title.',
+        'Double-click a track: the library (filtered by the search) goes into the queue from there on, and starts playing. Right-click and <b>Add to queue</b> puts a track at the end of the queue. A sound file opened with a double-click in Files also joins the queue, even if it is not in the Zene folder.',
+        'At the bottom: previous track, play/pause, next track, the slider to move within the track; <b>Shuffle</b>, <b>Repeat</b> (off / all / one) and the volume. The space bar also starts and stops playback.',
+        'The music keeps playing when you minimise the window or switch to another browser tab; the keyboard’s media keys and the system’s media panel control it too. Closing the window stops playback. The queue, the track, the position and the volume are remembered: next time it carries on, paused, where you left off.',
+        'Tags in M4A and WAV files are not read; their file name is the title. Music from the vault stops when the vault locks.',
+    ]),
+
     ("app", "Photo", "View pictures and make simple edits (PNG, JPEG). Pictures are kept in the Documents/Képek folder."),
     ("shot", "app:photo-edited.png", "Photo: cropping; adjustments and size on the right"),
     ("bullets", [
@@ -422,6 +432,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Coming next"),
-    ("p", "The next steps: a password manager built on the vault, and new apps: an e-book "
-          "reader and a music player."),
+    ("p", "The next steps: a password manager built on the vault, and a new app: an e-book "
+          "reader."),
 ]

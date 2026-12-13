@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 OUT="${1:-dist/FluxOS}"
-APPS=(editor calendar photo calculator files sheet writer settings search todo archive)
+APPS=(editor calendar photo calculator files sheet writer settings search todo archive music)
 TARGET=wasm32-unknown-unknown
 
 rustup target add "$TARGET" >/dev/null 2>&1 || true

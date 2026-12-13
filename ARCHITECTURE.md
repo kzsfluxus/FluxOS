@@ -341,6 +341,42 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
   tömörítés fájlonként, képkockánként időkerettel; a már tömörített formátumok
   (jpg, png, docx, zip…) tárolva kerülnek be. Az eredmény szabad nevet kap.
 
+### D21. Hang a hostban (Z3c1)
+- **Miért a host:** az appok Workerben futnak, hang csak a főszálon szólhat. Ablakonként
+  egy `<audio>` elem; a böngésző dekódol, így nincs saját dekóder a wasm-ban.
+- **Az adat nem megy át az appon:** az app útvonalat küld (`audio_cmd`), a host a
+  meghajtó `File`-ját adja a lejátszónak (másolás nélkül), a széfből a visszafejtett
+  bájtokat. Jogosultság: ugyanaz, mint az olvasásnál (a Worker és a host is ellenőriz).
+- **Ébresztés:** a kis méretre tett ablak másodpercenként kap képkockát, a háttérbe
+  tett lapon a `requestAnimationFrame` le is áll. Ezért minden (nem TIME) hangesemény
+  után a host azonnal küld egy képkockát; a lejátszási sor így szünet nélkül megy tovább.
+- **Media Session:** a médiabillentyűk az utoljára lejátszó ablaké; az előző/következő
+  logikája az appban marad (KEY esemény).
+- **Életciklus:** bezáráskor és összeomláskor a host leállítja a hangot és visszavonja
+  a Blob URL-t; a széf zárásakor a széfből szóló hang is leáll.
+- **RANGE_READ (20):** a fájl egy része (legfeljebb 16 MiB, negatív eltolás a végétől),
+  a meghajtón `File.slice`-szal, a széfben a visszafejtett bájtokból. A címkeolvasáshoz
+  (Z3c2) kell, de általános.
+
+### D22. Zenelejátszó (Z3c2)
+- **Zenetár:** a `Dokumentumok/Zene` mappa (az app létrehozza, ezért `files:write`),
+  almappákkal. A címkék gyorsítótára az app adatai között (`library.tsv`): útvonal +
+  méret + módosítás ideje alapján csak az új vagy változott fájlt olvassa újra.
+- **Saját címkeolvasó:** ID3v2.2/2.3/2.4 (UTF-16, szinkronizálás, több érték),
+  ID3v1, Vorbis-megjegyzés (Ogg Vorbis, Opus, FLAC), FLAC-kép és
+  `METADATA_BLOCK_PICTURE`. A fájl elejét RANGE_READ-del olvassa (256 KiB, ha a címke
+  hosszabb, annyit, legfeljebb 16 MiB), az ID3v1-et a végéről. A 8 bites szövegeket
+  magyar felületen Windows-1250 szerint olvassa (Latin-1-től csak az ő/ű tér el).
+  M4A és WAV: nincs címkeolvasás, a fájlnév a cím.
+- **Borító:** csak a szóló számé, lejátszáskor olvasva, legfeljebb 512 px-re kicsinyítve;
+  nem kerül a gyorsítótárba.
+- **Lejátszási sor:** egy sor; keverésnél a sorrend egy permutáció, amely a szóló
+  számmal kezdődik; ismétlés ki / mind / egy szám. A sor, a szám, a hely és a hangerő
+  az app adatai között (`player.tsv`); újraindításkor szünetelve, a helyére tekerve folytatja.
+- **Hibák:** a nem lejátszható vagy hiányzó számot lejátszás közben átugorja, de csak
+  addig, amíg minden szám egyszer el nem bukott; a széf zárását és a böngésző
+  hangtiltását szövegben jelzi.
+
 ## 2. Mappastruktúra az USB-n
 
 ```

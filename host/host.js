@@ -75,11 +75,15 @@
     }
 
     async readFile(path) {
+      return new Uint8Array(await (await this.file(path)).arrayBuffer());
+    }
+
+    /** The file as a File (a Blob): played and read in parts without copying it. */
+    async file(path) {
       const parts = path.split('/');
       const name = parts.pop();
       const d = await this.dir(parts);
-      const f = await (await d.getFileHandle(name)).getFile();
-      return new Uint8Array(await f.arrayBuffer());
+      return (await d.getFileHandle(name)).getFile();
     }
 
     async writeFile(path, bytes) {
@@ -181,9 +185,13 @@
     }
 
     async readFile(path) {
+      return new Uint8Array(await (await this.file(path)).arrayBuffer());
+    }
+
+    async file(path) {
       const f = this.files.get(path);
-      if (!f) throw new Error('not found: ' + path);
-      return new Uint8Array(await f.arrayBuffer());
+      if (!f) throw Object.assign(new Error('not found: ' + path), { name: 'NotFoundError' });
+      return f;
     }
 
     async writeFile() { throw new Error('read-only'); }
@@ -781,6 +789,7 @@
   }
 
   function stopProcess(win) {
+    audioRelease(win);
     if (!win.proc) return;
     win.proc.stop();
     win.proc = null;
@@ -827,6 +836,7 @@
       }
       case 'alarm_set': setAlarm(win.app, m.id, m.when, m.title, m.body); break;
       case 'alarm_clear': clearAlarms(win.app, m.id); break;
+      case 'audio': audioCmd(win, m.op, m.num, m.text); break;
       case 'quit': closeWin(win); break;
       case 'write': win.vfs.set(m.path, m.bytes); break;
       case 'delete': win.vfs.delete(m.path); break;
@@ -928,6 +938,147 @@
     t.addEventListener('click', () => { remove(); if (onClick) onClick(); else if (win.proc) focusWin(win); });
     setTimeout(remove, TOAST_MS);
   }
+
+  // --- Audio (Z3c): one <audio> element per window, the browser decodes ---
+  // The app sends commands (audio_cmd) with a path; the host opens the file
+  // itself (the drive's File, or the vault's decrypted bytes), so the data never
+  // passes through the worker. Event 13 reports back: a = kind (AEV), b and c
+  // as listed there. Playing needs no permission beyond reading the file.
+  const EV_AUDIO = 13;
+  const AOP = { LOAD: 1, PLAY: 2, PAUSE: 3, STOP: 4, SEEK: 5, VOLUME: 6, META: 7 };
+  /** LOADED b=duration ms · PLAYING · PAUSED · TIME b=position ms c=duration ms · ENDED · ERROR b=status · KEY b=AKEY (c=position ms for SEEK) */
+  const AEV = { LOADED: 1, PLAYING: 2, PAUSED: 3, TIME: 4, ENDED: 5, ERROR: 6, KEY: 7 };
+  const AKEY = { PLAY: 1, PAUSE: 2, NEXT: 3, PREVIOUS: 4, SEEK: 5 };
+  /** The window whose sound the media keys control (the last one that played). */
+  let audioOwner = null;
+
+  /**
+   * An event that the app must act on soon (e.g. "ended": start the next track).
+   * A minimized window gets a frame only once a second, and a hidden tab gets
+   * none at all (requestAnimationFrame stops), so it gets one right away.
+   */
+  function audioEvent(win, kind, b = 0, c = 0, wake = true) {
+    if (!win.alive) return;
+    sendEvent(win, EV_AUDIO, kind, b, c);
+    if (wake && !win.inflight) send(win, { t: 'frame', time: performance.now(), hostMs: win.hostMs });
+  }
+
+  const ms = (sec) => (Number.isFinite(sec) ? Math.round(sec * 1000) : 0);
+
+  function audioOf(win) {
+    if (win.audio) return win.audio;
+    const el = new Audio();
+    el.preload = 'auto';
+    const a = { el, url: null, gen: 0 };
+    // Events of a track that was replaced meanwhile are dropped.
+    const on = (name, fn) => el.addEventListener(name, () => { if (win.audio === a && a.url) fn(); });
+    on('loadedmetadata', () => audioEvent(win, AEV.LOADED, ms(el.duration)));
+    on('playing', () => { audioEvent(win, AEV.PLAYING); mediaState(win); });
+    on('pause', () => { if (!el.ended) audioEvent(win, AEV.PAUSED); mediaState(win); });
+    on('timeupdate', () => audioEvent(win, AEV.TIME, ms(el.currentTime), ms(el.duration), false));
+    on('ended', () => { audioEvent(win, AEV.ENDED); mediaState(win); });
+    // MEDIA_ERR_SRC_NOT_SUPPORTED (4) and DECODE (3): not a sound the browser can play.
+    on('error', () => audioEvent(win, AEV.ERROR, el.error && el.error.code >= 3 ? ST.INVALID : ST.IO));
+    win.audio = a;
+    return a;
+  }
+
+  function audioUnload(a) {
+    a.el.pause();
+    a.el.removeAttribute('src');
+    a.el.load();
+    if (a.url) URL.revokeObjectURL(a.url);
+    a.url = null;
+  }
+
+  /** Stops the sound and frees the file (on close, crash or STOP). */
+  function audioRelease(win) {
+    if (!win.audio) return;
+    audioUnload(win.audio);
+    win.audio = null;
+    if (audioOwner === win) {
+      audioOwner = null;
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+      }
+    }
+  }
+
+  async function audioLoad(win, rawPath) {
+    const p = sharedPath(rawPath);
+    const a = audioOf(win);
+    const gen = ++a.gen;
+    try {
+      if (p === null) throw new FsError(ST.INVALID);
+      if (!canRead(win, p)) throw new FsError(ST.DENIED);
+      if (isVault(p) && state.vaultExists && !state.vault) await unlockVault(win, true);
+      if (isVault(p)) vaultTouched();
+      const blob = await blobOf(p);
+      if (gen !== a.gen || win.audio !== a) return; // another track was asked for meanwhile
+      audioUnload(a);
+      a.path = p;
+      a.url = URL.createObjectURL(blob);
+      a.el.src = a.url;
+    } catch (err) {
+      if (gen === a.gen) audioEvent(win, AEV.ERROR, statusOf(err));
+    }
+  }
+
+  function audioCmd(win, op, num, text) {
+    if (!win.alive) return;
+    const a = audioOf(win);
+    switch (op) {
+      case AOP.LOAD: audioLoad(win, text); break;
+      case AOP.PLAY:
+        if (!a.url) break;
+        audioOwner = win;
+        a.el.play().catch((err) => {
+          // A newer load or pause interrupts play(): not an error.
+          if (err && err.name === 'AbortError') return;
+          audioEvent(win, AEV.ERROR, err && err.name === 'NotAllowedError' ? ST.DENIED : ST.INVALID);
+        });
+        break;
+      case AOP.PAUSE: a.el.pause(); break;
+      case AOP.STOP: a.gen++; audioUnload(a); audioEvent(win, AEV.PAUSED); mediaState(win); break;
+      case AOP.SEEK:
+        if (a.url && Number.isFinite(num)) a.el.currentTime = Math.max(0, num);
+        break;
+      case AOP.VOLUME:
+        if (Number.isFinite(num)) a.el.volume = Math.min(1, Math.max(0, num));
+        break;
+      case AOP.META: {
+        const [title = '', artist = '', album = ''] = String(text).split('\n');
+        a.meta = { title: title.slice(0, 300), artist: artist.slice(0, 300), album: album.slice(0, 300) };
+        mediaState(win);
+        break;
+      }
+      default: break;
+    }
+  }
+
+  /** The browser's media controls (keys, the system's media panel) follow the owner window. */
+  function mediaState(win) {
+    if (!('mediaSession' in navigator) || audioOwner !== win || !win.audio) return;
+    const a = win.audio;
+    const ms_ = navigator.mediaSession;
+    try {
+      ms_.metadata = a.meta && window.MediaMetadata ? new MediaMetadata(a.meta) : null;
+    } catch { /* an old browser */ }
+    ms_.playbackState = !a.url ? 'none' : a.el.paused ? 'paused' : 'playing';
+  }
+
+  function wireMediaKeys() {
+    if (!('mediaSession' in navigator)) return;
+    const key = (k, c = 0) => () => { if (audioOwner && audioOwner.alive) audioEvent(audioOwner, AEV.KEY, k, c); };
+    const set = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch { /* not supported here */ } };
+    set('play', key(AKEY.PLAY));
+    set('pause', key(AKEY.PAUSE));
+    set('nexttrack', key(AKEY.NEXT));
+    set('previoustrack', key(AKEY.PREVIOUS));
+    set('seekto', (d) => { if (audioOwner && audioOwner.alive) audioEvent(audioOwner, AEV.KEY, AKEY.SEEK, ms(d.seekTime)); });
+  }
+  wireMediaKeys();
 
   // --- Alarms (Z2a): notifications at a set time, even with the app closed --
   // system/alarms.json: { "<app id>": { "<alarm id>": { at: UTC ms, title, body } } }
@@ -1258,7 +1409,9 @@
   const ST = { OK: 0, NOT_FOUND: -1, INVALID: -2, DENIED: -3, EXISTS: -4, IO: -5, CANCELLED: -6, READ_ONLY: -7, LOCKED: -8 };
   const OP = { READ: 1, WRITE: 2, LIST: 3, STAT: 4, MKDIR: 5, MOVE: 6, COPY: 7, TRASH: 8, EMPTY_TRASH: 9, IMPORT: 10,
     ATTACH_DOWNLOADS: 11, DETACH_DOWNLOADS: 12, BACKUP: 13, RESTORE: 14,
-    VAULT_STATUS: 15, VAULT_CREATE: 16, VAULT_UNLOCK: 17, VAULT_LOCK: 18, VAULT_PASSWORD: 19 };
+    VAULT_STATUS: 15, VAULT_CREATE: 16, VAULT_UNLOCK: 17, VAULT_LOCK: 18, VAULT_PASSWORD: 19, RANGE_READ: 20 };
+  /** Most a RANGE_READ returns at once. */
+  const RANGE_MAX = 16 * 1024 * 1024;
   const LEVELS = ['files:read', 'files:write', 'files:manage']; // index + 1 = level
   const PERM_SETTINGS = 'system:settings';
   const PERM_EXPORT = 'files:export';
@@ -1458,6 +1611,14 @@
     try { const [fs, fp] = vol(p); await fs.stat(fp); return true; } catch { return false; }
   }
 
+  /** A shared file as a Blob: the drive's own File where there is one, the decrypted bytes from the vault. */
+  async function blobOf(p) {
+    const [fs, fp] = vol(p);
+    if (typeof fs.file === 'function') return fs.file(fp);
+    if ((await fs.stat(fp)).kind !== 'file') throw new FsError(ST.NOT_FOUND);
+    return new Blob([await fs.readFile(fp)]);
+  }
+
   /** Copies a file or folder between any of the places (files/, Downloads, vault). */
   async function copyTree(from, to) {
     const [fs, fp] = vol(from);
@@ -1519,6 +1680,7 @@
 
     switch (op) {
       case OP.READ: need(canRead(win, a)); break;
+      case OP.RANGE_READ: need(canRead(win, a)); break;
       case OP.STAT: need(canRead(win, a)); break;
       case OP.LIST: need(win.level >= 1 && (!inTrash(a) || win.level >= 3) && (!isVault(a) || win.level >= 3)); break;
       case OP.WRITE: need(canWrite(win, a)); break;
@@ -1542,6 +1704,16 @@
       case OP.READ: {
         const [fs, fp] = vol(a);
         out = await fs.readFile(fp);
+        break;
+      }
+      case OP.RANGE_READ: {
+        // b: "<offset>:<length>"; a negative offset counts from the end (e.g. "-128:128" for an ID3v1 tag).
+        const m = /^(-?\d{1,15}):(\d{1,9})$/.exec(dec.decode(b));
+        if (!m || Number(m[2]) > RANGE_MAX) throw new FsError(ST.INVALID);
+        const blob = await blobOf(a);
+        const off = Number(m[1]);
+        const start = off < 0 ? Math.max(0, blob.size + off) : Math.min(off, blob.size);
+        out = new Uint8Array(await blob.slice(start, Math.min(blob.size, start + Number(m[2]))).arrayBuffer());
         break;
       }
       case OP.STAT: {
@@ -1693,6 +1865,14 @@
     clearInterval(vaultTimer);
     vaultTimer = null;
     $('vault-lock').hidden = true;
+    // Sound from the vault stops: its decrypted bytes do not outlive the lock.
+    for (const w of state.windows) {
+      if (w.audio && w.audio.url && isVault(w.audio.path || '')) {
+        w.audio.gen++;
+        audioUnload(w.audio);
+        audioEvent(w, AEV.ERROR, ST.LOCKED);
+      }
+    }
     // Files picked from the vault stay granted, but cannot be read until it is opened again.
     if (was) notifyFilesChanged();
     return was;

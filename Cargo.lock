@@ -356,6 +356,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluxos-music"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui_extras",
+ "fluxos-egui",
+ "jpeg-decoder",
+ "png",
+]
+
+[[package]]
 name = "fluxos-office"
 version = "0.1.0"
 dependencies = [

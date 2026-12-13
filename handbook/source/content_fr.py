@@ -12,7 +12,7 @@ META = {
     "title": "Manuel de FluxOS",
     "subtitle": "Manuel d’utilisation",
     "tagline": "Un système d’exploitation de poche qui fonctionne depuis un dossier, dans le navigateur",
-    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré, tâches, archives zip",
+    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré, tâches, archives zip, musique",
     "footer": "FluxOS — manuel d’utilisation",
     "contents": "Sommaire",
     "figure": "Figure {n} – {text}",
@@ -27,7 +27,7 @@ DOC = [
     ("p", "FluxOS est un petit environnement de travail portable : un dossier que vous pouvez garder sur une clé USB, un disque "
           "externe ou le disque de n’importe quel ordinateur, et que vous lancez dans votre navigateur. Il possède son propre "
           "bureau, ses fenêtres et ses applications : un gestionnaire de fichiers, un bloc-notes, un agenda, un éditeur "
-          "d’images, une calculatrice, un tableur, un traitement de texte, un outil de recherche, une liste de tâches et un gestionnaire d’archives. Rien à installer, et votre travail reste dans le "
+          "d’images, une calculatrice, un tableur, un traitement de texte, un outil de recherche, une liste de tâches, un gestionnaire d’archives et un lecteur de musique. Rien à installer, et votre travail reste dans le "
           "dossier : emportez la clé USB sur un autre ordinateur et reprenez là où vous vous étiez arrêté."),
     ("p", "Les applications sont isolées les unes des autres : elles n’accèdent qu’à ce que vous avez autorisé, et aucun "
           "fichier ne sort de FluxOS vers votre ordinateur sans que vous le demandiez (téléchargement, impression)."),
@@ -256,6 +256,16 @@ DOC = [
         'Seul le format zip est pris en charge : les fichiers zip protégés par un mot de passe, ceux de plus de 4 Go (ZIP64), ainsi que les archives RAR et 7z ne peuvent pas être ouverts.',
     ]),
 
+    ('app', 'Musique', 'Écouter la musique du dossier Documents/Zene, avec une file d’attente.'),
+    ('shot', 'app:music.png', 'Musique : la bibliothèque à gauche, la pochette et la file d’attente à droite, les commandes en bas'),
+    ("bullets", [
+        'La bibliothèque regroupe tous les fichiers audio du dossier <b>Documents/Zene</b>, sous-dossiers compris (mp3, m4a, ogg, opus, flac, wav). L’application crée ce dossier au premier démarrage : copiez-y votre musique. Le titre, l’artiste, l’album et la pochette proviennent des étiquettes des fichiers ; sans étiquette, le nom du fichier devient le titre.',
+        'Double-cliquez sur un morceau : la bibliothèque (filtrée par la recherche) passe dans la file d’attente à partir de ce morceau, et la lecture commence. Un clic droit puis <b>Ajouter à la file d’attente</b> place un morceau à la fin de la file. Un fichier audio ouvert par un double-clic dans Fichiers rejoint lui aussi la file, même s’il ne se trouve pas dans le dossier Zene.',
+        'En bas : morceau précédent, lecture/pause, morceau suivant, le curseur pour se déplacer dans le morceau ; <b>Aléatoire</b>, <b>Répéter</b> (non / tout / un morceau) et le volume. La barre d’espace lance et arrête aussi la lecture.',
+        'La musique continue quand vous réduisez la fenêtre ou passez à un autre onglet du navigateur ; les touches multimédias du clavier et le panneau multimédia du système la commandent aussi. La fermeture de la fenêtre arrête la lecture. La file, le morceau, la position et le volume sont mémorisés : la prochaine fois, la lecture reprend en pause là où vous l’aviez laissée.',
+        'Les étiquettes des fichiers M4A et WAV ne sont pas lues : leur nom de fichier sert de titre. La musique du coffre s’arrête quand le coffre se verrouille.',
+    ]),
+
     ("app", "Photo", "Afficher des images et les retoucher simplement (PNG, JPEG). Les images sont rangées dans le dossier "
                      "Documents/Képek."),
     ("shot", "app:photo-edited.png", "Photo : pendant un recadrage ; à droite, les réglages et la taille"),
@@ -471,8 +481,7 @@ DOC = [
     ("space", 10),
     ("h2", "Prochaines étapes"),
     ("p", "Les prochaines étapes : un gestionnaire de mots de passe fondé sur le coffre, et "
-          "de nouvelles applications : une liseuse de livres numériques et un "
-          "lecteur de musique."),
+          "une nouvelle application : une liseuse de livres numériques."),
 ]
 
 

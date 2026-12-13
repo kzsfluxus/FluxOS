@@ -112,6 +112,18 @@ window.FluxRuntime = function fluxRuntime(port) {
       post({ t: 'app_launch', id, text: str(tp, tn) });
       return ST.OK;
     },
+    // Sound (Z3c): the host plays files through an <audio> element; events come back as kind 13.
+    audio_cmd: (op, num, p, n) => {
+      if (!(op >= 1 && op <= 7) || n > 2000) return ST.INVALID;
+      const text = str(p, n);
+      if (op === 1) {
+        const rel = safePath(text);
+        if (rel === null) return ST.INVALID;
+        if (!rel.startsWith('@vault/') && !canRead(rel)) return ST.DENIED; // the host checks the vault
+      }
+      post({ t: 'audio', op, num: Number(num), text });
+      return ST.OK;
+    },
     alarm_clear: (ip, in_) => {
       post({ t: 'alarm_clear', id: str(ip, in_) });
       return ST.OK;

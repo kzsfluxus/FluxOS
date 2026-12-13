@@ -16,9 +16,12 @@
 //   v <op>                 files_request op with no arguments (vault 15–19) → REQ, then DONE
 //   l <app id> <text…>     app_launch: the text arrives in that app as if pasted → "LAUNCH <status>"
 //   B <mime> <0|1> <text>  browser_show (1 = print)  → "SHOW <status>"
+//   g <offset> <len> <path> files_request RANGE_READ (20) → REQ, then DONE
+//   z <op> <number> <text…>  audio_cmd (number may have a fraction: 0.5) → "AUD <status>"
 //   P                      logs a PANIC line, then traps
 // Results arrive as "DONE <id> <status> <data, newlines as |>"; FILES_CHANGED
-// logs "CHANGED"; SETTINGS_CHANGED logs "SETTINGS <settings.json>"; fx_open logs "OPEN <path>".
+// logs "CHANGED"; SETTINGS_CHANGED logs "SETTINGS <settings.json>"; fx_open logs "OPEN <path>";
+// the audio event (13) logs "AUDIO <a> <b> <c>", and the first frame after it "WOKE".
 // Build: clang --target=wasm32 -O2 -nostdlib -Wl,--no-entry -Wl,--export-dynamic -Wl,--allow-undefined -o v2.wasm v2_probe.c
 #include <stdint.h>
 
@@ -41,6 +44,8 @@ IMPORT(alarm_clear) int32_t alarm_clear(const char *i, uint32_t in);
 IMPORT(app_launch) int32_t app_launch(const char *i, uint32_t in, const char *t, uint32_t tn);
 IMPORT(browser_show) int32_t browser_show(const char *b, uint32_t bn, const char *m, uint32_t mn, uint32_t print);
 IMPORT(now_ms) double now_ms(void);
+IMPORT(audio_cmd) int32_t audio_cmd(uint32_t op, double num, const char *p, uint32_t n);
+static int woke_pending = 0;
 static double tick_at = 0; // 'A': log TICK on the first frame after this time
 
 static uint32_t W, H;
@@ -69,6 +74,7 @@ EXPORT void fx_resize(uint32_t w, uint32_t h) { W = w; H = h; dirty = 1; }
 
 EXPORT uint32_t fx_frame(double t) {
   if (tick_at > 0 && now_ms() >= tick_at) { tick_at = 0; puts_("TICK"); flush(); }
+  if (woke_pending) { woke_pending = 0; puts_("WOKE"); flush(); }
   (void)t;
   if (!dirty) return 0;
   dirty = 0;
@@ -91,6 +97,9 @@ EXPORT void fx_event(uint32_t kind, int32_t a, int32_t b, int32_t c) {
     puts_("CHANGED"); flush();
   } else if (kind == 11) {
     puts_("DROP "); puti(a); puts_(" "); puti(b); flush();
+  } else if (kind == 13) {
+    puts_("AUDIO "); puti(a); puts_(" "); puti(b); puts_(" "); puti(c); flush();
+    if (a != 4) woke_pending = 1;
   } else if (kind == 12) {
     int32_t len = system_read("settings.json", 13, data, sizeof data);
     puts_("SETTINGS ");
@@ -189,6 +198,33 @@ EXPORT void fx_text(uint32_t p, uint32_t n) {
       const char *pr; uint32_t pn = token(&pr);
       bn = rest(&b);
       puts_("SHOW "); puti(browser_show(b, bn, a, an, pn && *pr == '1')); flush();
+      break;
+    }
+    case 'g': {
+      const char *o, *l; uint32_t on = token(&o), ln = token(&l);
+      an = token(&a);
+      // b = "<offset>:<len>"
+      uint32_t k = 0;
+      for (uint32_t i = 0; i < on; i++) scratch[k++] = o[i];
+      scratch[k++] = ':';
+      for (uint32_t i = 0; i < ln; i++) scratch[k++] = l[i];
+      req(files_request(20, a, an, scratch, k));
+      break;
+    }
+    case 'z': {
+      const char *o, *nm; uint32_t on = token(&o), nn = token(&nm);
+      bn = rest(&b);
+      uint32_t op = 0;
+      for (uint32_t i = 0; i < on; i++) op = op * 10 + (uint32_t)(o[i] - '0');
+      double num = 0, scale = 0; int neg = 0;
+      for (uint32_t i = 0; i < nn; i++) {
+        if (nm[i] == '-') neg = 1;
+        else if (nm[i] == '.') scale = 1;
+        else { num = num * 10 + (nm[i] - '0'); if (scale) scale *= 10; }
+      }
+      if (scale) num /= scale;
+      if (neg) num = -num;
+      puts_("AUD "); puti(audio_cmd(op, num, b, bn)); flush();
       break;
     }
     case 'A': an = token(&a); tick_at = now_ms() + 1500; puts_("ARMED"); flush(); break;

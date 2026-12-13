@@ -20,6 +20,7 @@ pub mod raster;
 pub mod theme;
 
 pub use fluxos_sdk::alarms;
+pub use fluxos_sdk::audio;
 pub use fluxos_sdk::files;
 /// The app's own data folder (`data/<id>/`, synchronous).
 pub use fluxos_sdk::fs as data;
@@ -473,6 +474,7 @@ impl<A: EguiApp> Runtime<A> {
             9 => files::on_done(a as u32, b, c.max(0) as u32),
             10 => files::on_changed(),
             11 => files::on_drop(a as u32, b.max(0) as u32),
+            13 => audio::on_event(a, b, c),
             12 => {
                 apply_settings(&self.ctx);
                 self.app.settings_changed();

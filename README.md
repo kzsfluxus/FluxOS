@@ -7,7 +7,7 @@ mappa: minden bemásolt app egy Rustból fordított `.wasm` fájl, saját
 ablakkal és saját adatmappával. A böngésző a futtatókörnyezet, telepíteni
 semmit nem kell.
 
-Appok: **Jegyzet** (szövegszerkesztő), **Naptár** (emlékeztetők bezárt Naptárral is), **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben, a gép Letöltések mappája csak olvasásra, titkosított széf), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Keresés** (fájlnevek és a dokumentumok szövege, ékezetfüggetlenül), **Teendők** (listák, határidők, emlékeztetők, exportálás .md-be), **Archívumkezelő** (zip-fájlok böngészése és biztonságos kibontása; a Fájlkezelőben „Tömörítés zip-be”), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; értesítések; a széf automatikus zárása; biztonsági mentés zip-be és visszaállítás; névjegy).
+Appok: **Jegyzet** (szövegszerkesztő), **Naptár** (emlékeztetők bezárt Naptárral is), **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben, a gép Letöltések mappája csak olvasásra, titkosított széf), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Keresés** (fájlnevek és a dokumentumok szövege, ékezetfüggetlenül), **Teendők** (listák, határidők, emlékeztetők, exportálás .md-be), **Archívumkezelő** (zip-fájlok böngészése és biztonságos kibontása; a Fájlkezelőben „Tömörítés zip-be”), **Zenelejátszó** (zenetár a Dokumentumok/Zene mappából, címkék és borító, lejátszási sor, keverés, ismétlés, médiabillentyűk, háttérben is szól), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; értesítések; a széf automatikus zárása; biztonsági mentés zip-be és visszaállítás; névjegy).
 Az architektúrát és az ABI-t az [ARCHITECTURE.md](ARCHITECTURE.md) írja le.
 
 Felhasználói kézikönyv négy nyelven a `handbook/` mappában: magyar, angol, német és francia PDF.
@@ -118,7 +118,7 @@ host/          böngészős host (index.html, host.js, worker.js, gl.js, dialogs
 assets/system/ a meghajtó system/ mappája (közös fontok és fonts.conf)
 sdk/           Rust SDK: ABI-kötések (v1 és v2), canvas, font, input, ui, fs, files, time
 sdk-egui/      egui-integráció: ABI v2, WebGL-es mesh mód, szoftveres tartalék, rendszerfontok, fordítás (i18n), nagyítás
-apps/          editor, calendar, photo, calculator, files, sheet, writer, settings, search, todo, archive, egui-spike (mind egui SDK, ABI v2);
+apps/          editor, calendar, photo, calculator, files, sheet, writer, settings, search, todo, archive, music, egui-spike (mind egui SDK, ABI v2);
                fordításaik: apps/<id>/lang/{en,de,fr}.txt
 office/        közös office-réteg: ZIP (olvasás, írás, régi kódlapok, biztonságos útvonalak), XML, szövegkódolás, szövegkinyerés kereséshez (.xlsx, .ods, .docx, .odt)
 media/         közös képréteg: PNG/JPEG kódolás és dekódolás, EXIF-tájolás (Fotó, Dokumentum)

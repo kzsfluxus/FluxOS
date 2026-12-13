@@ -9,7 +9,7 @@ META = {
     "title": "FluxOS-Handbuch",
     "subtitle": "Benutzerhandbuch",
     "tagline": "Ein Betriebssystem für die Hosentasche, das aus einem Ordner im Browser läuft",
-    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor, Aufgaben, ZIP-Archive",
+    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor, Aufgaben, ZIP-Archive, Musik",
     "footer": "FluxOS — Benutzerhandbuch",
     "contents": "Inhalt",
     "figure": "Abbildung {n}: {text}",
@@ -24,7 +24,7 @@ DOC = [
     ("p", "FluxOS ist eine kleine, mobile Arbeitsumgebung: ein Ordner, den Sie auf einem USB-Stick, einer externen Festplatte "
           "oder der Festplatte eines beliebigen Computers aufbewahren und im Browser starten. FluxOS hat einen eigenen Desktop, "
           "eigene Fenster und Apps: eine Dateiverwaltung, einen Notizblock, einen Kalender, eine Bildbearbeitung, einen "
-          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung, eine Suche, eine Aufgabenliste und eine Archivverwaltung. Es muss nichts installiert werden, und Ihre Arbeit "
+          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung, eine Suche, eine Aufgabenliste, eine Archivverwaltung und einen Musikplayer. Es muss nichts installiert werden, und Ihre Arbeit "
           "bleibt im Ordner: Nehmen Sie den USB-Stick an einen anderen Computer mit und machen Sie dort weiter, wo Sie "
           "aufgehört haben."),
     ("p", "Die Apps laufen voneinander abgeschirmt: Sie erreichen nur das, wofür Sie ihnen eine Berechtigung gegeben haben, "
@@ -247,6 +247,16 @@ DOC = [
         'Unterstützt wird nur das ZIP-Format: Passwortgeschützte ZIP-Dateien, solche über 4 GB (ZIP64) sowie RAR- und 7z-Archive lassen sich nicht öffnen.',
     ]),
 
+    ('app', 'Musik', 'Musik aus dem Ordner Dokumente/Zene hören, mit einer Warteschlange.'),
+    ('shot', 'app:music.png', 'Musik: links die Bibliothek, rechts das Cover und die Warteschlange, unten die Bedienelemente'),
+    ("bullets", [
+        'Die Bibliothek umfasst alle Audiodateien im Ordner <b>Dokumente/Zene</b> samt Unterordnern (mp3, m4a, ogg, opus, flac, wav). Die App legt den Ordner beim ersten Start an: Kopieren Sie Ihre Musik hinein. Titel, Interpret, Album und Cover stammen aus den Tags der Dateien; ohne Tags wird der Dateiname zum Titel.',
+        'Ein Doppelklick auf einen Titel übernimmt die Bibliothek (nach der Suche gefiltert) ab dieser Stelle in die Warteschlange und startet die Wiedergabe. Mit einem Rechtsklick und <b>Zur Warteschlange hinzufügen</b> kommt ein Titel ans Ende der Warteschlange. Auch eine in „Dateien“ per Doppelklick geöffnete Audiodatei landet in der Warteschlange, selbst wenn sie nicht im Ordner Zene liegt.',
+        'Unten: vorheriger Titel, Wiedergabe/Pause, nächster Titel, mit dem Schieberegler springen Sie innerhalb des Titels; <b>Zufall</b>, <b>Wiederholen</b> (aus / alle / einen Titel) und die Lautstärke. Auch die Leertaste startet und stoppt die Wiedergabe.',
+        'Die Musik spielt weiter, wenn Sie das Fenster minimieren oder zu einem anderen Browser-Tab wechseln; die Medientasten der Tastatur und das Medienfeld des Systems steuern sie ebenfalls. Beim Schließen des Fensters endet die Wiedergabe. Warteschlange, Titel, Position und Lautstärke bleiben erhalten: Beim nächsten Mal geht es pausiert dort weiter, wo Sie aufgehört haben.',
+        'Die Tags von M4A- und WAV-Dateien werden nicht gelesen; bei ihnen ist der Dateiname der Titel. Musik aus dem Tresor stoppt, wenn der Tresor gesperrt wird.',
+    ]),
+
     ("app", "Foto", "Bilder ansehen und einfach bearbeiten (PNG, JPEG). Die Bilder liegen im Ordner Dokumente/Képek."),
     ("shot", "app:photo-edited.png", "Foto: beim Zuschneiden; rechts Korrektur und Größe"),
     ("bullets", [
@@ -454,6 +464,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Was als Nächstes kommt"),
-    ("p", "Die nächsten Schritte: ein Passwort-Manager auf Grundlage des Tresors und neue "
-          "Apps: ein E-Book-Reader und ein Musikplayer."),
+    ("p", "Die nächsten Schritte: ein Passwort-Manager auf Grundlage des Tresors und eine neue "
+          "App: ein E-Book-Reader."),
 ]

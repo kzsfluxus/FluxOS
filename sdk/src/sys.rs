@@ -46,6 +46,7 @@ mod raw {
         pub fn settings_set(k: *const u8, kn: usize, v: *const u8, vn: usize) -> i32;
         pub fn file_export(p: *const u8, n: usize) -> i32;
         pub fn browser_show(b: *const u8, bn: usize, m: *const u8, mn: usize, print: u32) -> i32;
+        pub fn audio_cmd(op: u32, num: f64, p: *const u8, n: usize) -> i32;
     }
 }
 
@@ -158,6 +159,11 @@ mod imp {
         /// Starts (or brings forward) another app; `text` arrives in it as if pasted.
         pub fn app_launch(id: &str, text: &str) -> i32 {
             unsafe { raw::app_launch(id.as_ptr(), id.len(), text.as_ptr(), text.len()) }
+        }
+
+        /// A command to the window's sound player (see `audio`).
+        pub fn audio_cmd(op: u32, num: f64, text: &str) -> i32 {
+            unsafe { raw::audio_cmd(op, num, text.as_ptr(), text.len()) }
         }
 
         /// Removes an alarm of this app ("" removes all).
@@ -506,6 +512,19 @@ mod imp {
                 Some(d) => complete(0, d),
                 None => complete(-1, vec![]),
             },
+            20 => {
+                let spec = String::from_utf8_lossy(b).into_owned();
+                let parsed = spec.split_once(':').and_then(|(o, l)| Some((o.parse::<i64>().ok()?, l.parse::<usize>().ok()?)));
+                match (parsed, SHARED.with(|s| s.borrow().get(a).cloned())) {
+                    (Some((_, len)), _) if len > 16 * 1024 * 1024 => complete(-2, vec![]),
+                    (None, _) => complete(-2, vec![]),
+                    (_, None) => complete(-1, vec![]),
+                    (Some((off, len)), Some(d)) => {
+                        let start = if off < 0 { d.len().saturating_sub(off.unsigned_abs() as usize) } else { (off as usize).min(d.len()) };
+                        complete(0, d[start..(start + len).min(d.len())].to_vec())
+                    }
+                }
+            }
             2 => {
                 SHARED.with(|s| s.borrow_mut().insert(a.to_string(), b.to_vec()));
                 complete(0, vec![])
@@ -683,6 +702,19 @@ mod imp {
         LAUNCHED.with(|l| l.borrow_mut().push((id.to_string(), text.to_string())));
         0
     }
+    thread_local! {
+        static AUDIO: RefCell<Vec<(u32, f64, String)>> = const { RefCell::new(Vec::new()) };
+    }
+    pub fn audio_cmd(op: u32, num: f64, text: &str) -> i32 {
+        if !(1..=7).contains(&op) || text.len() > 2000 {
+            return -2;
+        }
+        AUDIO.with(|a| a.borrow_mut().push((op, num, text.to_string())));
+        0
+    }
+    /// Sound commands sent so far: (op, number, text), and forgets them.
+    pub fn test_take_audio() -> Vec<(u32, f64, String)> { AUDIO.with(|a| std::mem::take(&mut *a.borrow_mut())) }
+
     /// Apps launched so far, with their text (and forgets them).
     pub fn test_take_launched() -> Vec<(String, String)> { LAUNCHED.with(|l| std::mem::take(&mut *l.borrow_mut())) }
     /// The alarms set so far (tests).

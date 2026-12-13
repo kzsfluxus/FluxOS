@@ -795,6 +795,95 @@ def run_v2(page, logs):
     check(cmd("v2", "l ../x U", "LAUNCH") == "LAUNCH -2", "a bad app id → INVALID")
     check(cmd("v2", "l nincsilyen U", "LAUNCH") == "LAUNCH 0", "an unknown app: nothing happens")
 
+    # --- RANGE_READ (Z3c): part of a file; a negative offset counts from the end
+    cmd("v2", "W docs/tartomány.txt 0123456789")
+    check(cmd("v2", "g 2 3 docs/tartomány.txt").endswith(" 0 234"), "RANGE_READ from an offset")
+    check(cmd("v2", "g -3 100 docs/tartomány.txt").endswith(" 0 789"), "RANGE_READ from the end, shorter near the end")
+    check(cmd("v2", "g 0 99999999 docs/tartomány.txt").split()[2] == "-2", "RANGE_READ over 16 MiB → INVALID")
+    check(cmd("v2c", "g 0 4 docs/tartomány.txt").split()[2] == "-3", "RANGE_READ without permission → DENIED")
+
+    # --- audio (Z3c): the host plays files with an <audio> element; events come back as kind 13
+    page.evaluate("""async () => {
+      const wav = (secs) => { const rate = 8000, n = Math.round(rate * secs), b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+        const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+        w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true);
+        v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+        v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(3000 * Math.sin(i / 8)), true);
+        return new Uint8Array(b); };
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('FluxOS');
+      const dir = await (await root.getDirectoryHandle('files')).getDirectoryHandle('zene', { create: true });
+      const put = async (name, bytes) => { const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(bytes); await w.close(); };
+      await put('dal.wav', wav(2)); await put('rövid.wav', wav(1.5)); await put('hosszú.wav', wav(30));
+      await put('nem.mp3', new TextEncoder().encode('ez nem hang'));
+    }""")
+    audio_el = "() => window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2').audio?.el"
+    n = len(logs)
+    check(cmd("v2", "z 1 0 zene/dal.wav", "AUD") == "AUD 0", "audio_cmd LOAD")
+    loaded = log_of("v2", "AUDIO 1", n)
+    check(loaded is not None and 1900 <= int(loaded.split()[2]) <= 2100, f"LOADED with the length in ms {loaded}")
+    cmd("v2", "z 6 0.5", "AUD")
+    check(page.evaluate(audio_el.replace("?.el", "?.el.volume")) == 0.5, "VOLUME")
+    n = len(logs)
+    cmd("v2", "z 2 0", "AUD")
+    check(log_of("v2", "AUDIO 2", n) is not None, "PLAY → PLAYING")
+    t = log_of("v2", "AUDIO 4", n)
+    check(t is not None and int(t.split()[3]) > 1900, f"TIME events with position and length {t}")
+    n = len(logs)
+    cmd("v2", "z 5 1.7", "AUD")
+    check(log_of("v2", "AUDIO 5", n, 3000) is not None, "SEEK near the end, then ENDED")
+    cmd("v2", "z 7 0 Próbadal\nElőadó\nAlbum", "AUD")
+    page.wait_for_timeout(200)
+    check(page.evaluate("() => navigator.mediaSession.metadata && navigator.mediaSession.metadata.title") == "Próbadal",
+          "META goes to the system's media panel")
+    # Minimized: an ended track wakes the app right away (not on the once-a-second frame).
+    # (Commands are pasted, which brings the window forward: so play first, then minimize.)
+    n = len(logs)
+    cmd("v2", "z 1 0 zene/rövid.wav", "AUD")
+    log_of("v2", "AUDIO 1", n)
+    n = len(logs)
+    cmd("v2", "z 2 0", "AUD")
+    page.evaluate("() => window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2').el.querySelector('.min').click()")
+    ended = log_of("v2", "AUDIO 5", n, 4000)
+    i = next((k for k in range(n, len(logs)) if logs[k].startswith("[v2] AUDIO 5")), None)
+    woke = None
+    for _ in range(6):
+        woke = next((k for k in range(i or n, len(logs)) if logs[k] == "[v2] WOKE"), None)
+        if woke:
+            break
+        page.wait_for_timeout(50)
+    check(ended is not None and woke is not None, "ENDED while minimized, and a frame came within 300 ms")
+    page.evaluate("() => window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2').taskBtn.click()")
+    page.wait_for_timeout(300)
+    # Errors arrive as events; bad requests are refused at once.
+    n = len(logs)
+    cmd("v2", "z 1 0 zene/nem.mp3", "AUD")
+    check(log_of("v2", "AUDIO 6", n) == "AUDIO 6 -2 0", "a file the browser cannot decode → ERROR INVALID")
+    n = len(logs)
+    cmd("v2", "z 1 0 zene/nincs.wav", "AUD")
+    check(log_of("v2", "AUDIO 6", n) == "AUDIO 6 -1 0", "a missing file → ERROR NOT_FOUND")
+    n = len(logs)
+    cmd("v2", "z 1 0 @vault/titok.wav", "AUD")
+    check(log_of("v2", "AUDIO 6", n) == "AUDIO 6 -3 0", "the vault without a pick → ERROR DENIED (the host checks)")
+    check(cmd("v2c", "z 1 0 zene/dal.wav", "AUD") == "AUD -3", "no files: permission → DENIED at once")
+    check(cmd("v2", "z 9 0", "AUD") == "AUD -2" and cmd("v2", "z 1 0 ../x.wav", "AUD") == "AUD -2", "bad op or path → INVALID")
+    # Closing the window stops the sound and frees the file.
+    n = len(logs)
+    cmd("v2", "z 1 0 zene/hosszú.wav", "AUD")
+    log_of("v2", "AUDIO 1", n)
+    cmd("v2", "z 2 0", "AUD")
+    log_of("v2", "AUDIO 2", n)
+    page.evaluate(f"() => {{ window.__el = ({audio_el})(); }}")
+    check(page.evaluate("() => !window.__el.paused"), "playing")
+    page.evaluate("() => window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2').el.querySelector('.close').click()")
+    page.wait_for_timeout(800)
+    check(page.evaluate("() => window.__el.paused && !window.__el.getAttribute('src')"), "closing the window stops the sound")
+    check(page.evaluate("() => navigator.mediaSession.playbackState") == "none", "and the media panel forgets it")
+    n = len(logs)
+    # (Another window may cover the desktop icon.)
+    page.evaluate("() => document.querySelector(\"button.icon[title='V2']\").dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))")
+    check(log_of("v2", "INIT abi2", n, 6000) is not None, "v2 opened again")
+
     # --- alarms (Z2a): notifications at a local time, even with the app closed; missed ones at the next start
     local = """(min) => { const d = new Date(Date.now() + min * 60000); const p = (x) => String(x).padStart(2, '0');
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }"""
@@ -932,7 +1021,9 @@ def run_apps(page, ids):
 def main():
     httpd = serve()
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        # A real click in the window allows sound; the tests paste commands, so the policy is relaxed.
+        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome",
+                                    args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
 
         def session(name, fn, query="", scale=1):
             logs = []

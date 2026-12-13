@@ -113,6 +113,7 @@ szerint (nincs `..`, nincs abszolút útvonal). A gyökér listázásához üres
 | 17 | VAULT_UNLOCK | – | – | – | manage; a host kéri be a jelszót (vagy a helyreállítási kódot és új jelszót). Elutasítva `-6` |
 | 18 | VAULT_LOCK | – | – | – | manage |
 | 19 | VAULT_PASSWORD | – | – | – | manage; a host kéri be a régi és az új jelszót. Elutasítva `-6` |
+| 20 | RANGE_READ | útvonal | `<eltolás>:<hossz>` (decimális szöveg; negatív eltolás a fájl végétől számít) | a kért rész bájtjai; a fájl végénél rövidebb, utána üres | read vagy fájlonkénti; legfeljebb 16 MiB, fölötte `-2` (Z3c) |
 | 10 | IMPORT | célmappa (`""` = gyökér) | a DROP esemény azonosítója (decimális szöveg) | a bemásolt legfelső elemek útvonalai, soronként | write; a bedobott fájlokat és mappákat szerkezetükkel együtt írja a célmappába, foglalt névnél „ (2)”, „ (3)”… utótaggal; egy behúzás egyszer importálható (utána `-1`) |
 
 **Befejezés:** a host egy eseményt küld: `fx_event(9 FILES_DONE, req, status, len)`.
@@ -198,6 +199,7 @@ ilyenkor az egui beépített fontjait használja (+0,67 MB).
 | 10 | FILES_CHANGED | – | – | – |
 | 11 | DROP | behúzás azonosító | elemek száma (fájlok és mappák, minden szinten) | – |
 | 12 | SETTINGS_CHANGED | – | – | – |
+| 13 | AUDIO | fajta (14.) | lásd 14. | lásd 14. |
 
 ## 9. Rendszerbeállítások
 
@@ -319,3 +321,48 @@ beolvassa és félreteszi őket (két percig), majd `fx_event(11 DROP, id, darab
 eseményt küld. Az app dönti el, hova kerüljenek: `files_request(10 IMPORT,
 célmappa, id)`. A v1-es appoknál marad a régi viselkedés: a fájlok az app saját
 `data/` mappájába kerülnek, és `FS_CHANGED` eseményt kapnak.
+
+## 14. Hang (Z3c)
+
+Ablakonként egy lejátszó a hostban (`<audio>` elem): a böngésző dekódol (MP3,
+AAC/M4A, Ogg Vorbis/Opus, FLAC, WAV). Az app csak útvonalat küld, a fájlt a host
+nyitja meg (a meghajtó saját `File`-jaként, a széfből visszafejtve), így az adat
+nem megy át az appon. Engedély nem kell hozzá azon túl, hogy az app olvashassa a
+fájlt (mint a READ-nél; a széfben csak a kiválasztott fájlt).
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `audio_cmd` | `(op: u32, num: f64, text_ptr, text_len) -> i32` | parancs a lejátszónak; azonnal visszatér: `0` OK, `-2` INVALID (rossz op, útvonal vagy 2000 bájtnál hosszabb szöveg), `-3` DENIED (az app nem olvashatja a fájlt) |
+
+| op | Név | `num` | `text` |
+|---|---|---|---|
+| 1 | LOAD | – | útvonal; a régi szám leáll. Utána LOADED vagy ERROR |
+| 2 | PLAY | – | – |
+| 3 | PAUSE | – | – |
+| 4 | STOP | – | – (leáll és elengedi a fájlt; PAUSED következik) |
+| 5 | SEEK | másodperc | – |
+| 6 | VOLUME | 0–1 | – |
+| 7 | META | – | `cím\nelőadó\nalbum`: ezt mutatja a rendszer médiapanelje |
+
+Esemény: `fx_event(13 AUDIO, fajta, b, c)`.
+
+| fajta | Név | b | c |
+|---|---|---|---|
+| 1 | LOADED | hossz ms-ban (0, ha ismeretlen) | – |
+| 2 | PLAYING | – | – |
+| 3 | PAUSED | – | – |
+| 4 | TIME | pozíció ms-ban | hossz ms-ban |
+| 5 | ENDED | – | – |
+| 6 | ERROR | státusz: `-1` nincs ilyen fájl, `-2` a böngésző nem tudja lejátszani, `-3` nem olvasható / a böngésző kattintás nélkül nem enged hangot, `-8` a széf bezárult | – |
+| 7 | KEY | médiabillentyű: 1 lejátszás, 2 szünet, 3 következő, 4 előző, 5 ugrás | ugrásnál a pozíció ms-ban |
+
+- **Ébresztés:** minden AUDIO esemény után (a TIME kivételével) a host azonnal
+  küld egy képkockát is, ha az app éppen nem dolgozik egyen; így a kis méretre
+  tett ablak (másodpercenként egy képkocka) és a háttérbe tett böngészőlap (ahol
+  nincs `requestAnimationFrame`) is azonnal léphet a következő számra.
+- **Médiabillentyűk:** a böngésző Media Session felülete (billentyűzet, a
+  rendszer médiapanelje, fejhallgató) mindig annak az ablaknak szól, amelyik
+  utoljára lejátszást indított.
+- **Bezáráskor** (és összeomláskor) a hang leáll, és a host elengedi a fájlt.
+- **Széf:** amikor a széf bezárul, a belőle szóló hang leáll (`ERROR -8`): a
+  visszafejtett adat nem éli túl a zárást.

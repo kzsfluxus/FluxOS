@@ -39,7 +39,7 @@ pub enum Error {
 }
 
 impl Error {
-    fn from_status(s: i32) -> Self {
+    pub(crate) fn from_status(s: i32) -> Self {
         match s {
             -1 => Error::NotFound,
             -2 => Error::InvalidPath,
@@ -196,6 +196,13 @@ fn request<T>(op: u32, a: &str, b: &[u8], parse: fn(Vec<u8>) -> T) -> Pending<T>
 /// Reads a whole file.
 pub fn read(path: &str) -> Pending<Vec<u8>> {
     request(1, path, &[], bytes)
+}
+
+/// Reads part of a file: `len` bytes (at most 16 MiB) from `offset`; a negative
+/// offset counts from the end (`-128` for an ID3v1 tag). Near the end it returns
+/// fewer bytes. For large files whose head or tail is enough (tags, headers).
+pub fn read_range(path: &str, offset: i64, len: u32) -> Pending<Vec<u8>> {
+    request(20, path, format!("{offset}:{len}").as_bytes(), bytes)
 }
 
 /// Reads a whole file as (lossy) UTF-8.

@@ -1,0 +1,12 @@
+{
+  "id": "music",
+  "name": "Zenelejátszó",
+  "names": { "en": "Music", "de": "Musik", "fr": "Musique" },
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 1000, "height": 620 },
+  "permissions": ["files:write"],
+  "handles": [{ "ext": ["mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav"], "name": "Hangfájl" }]
+}
