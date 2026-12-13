@@ -1,5 +1,5 @@
 //! System settings (`system/settings.json`, ABI v2): a flat JSON object of
-//! strings and numbers, e.g. `{"lang": "en", "zoom": 1.25}`.
+//! strings, numbers and booleans, e.g. `{"lang": "en", "zoom": 1.25, "notify_system": true}`.
 //!
 //! The host writes the file; apps read it with `system_read`, and an app with
 //! the `system:settings` permission changes one value with `settings_set`.
@@ -19,6 +19,7 @@ pub const ZOOM_MAX: f64 = 2.0;
 pub enum Value {
     Text(String),
     Num(f64),
+    Bool(bool),
 }
 
 /// Whether `key = value` is a setting the host accepts (it checks the same).
@@ -26,6 +27,8 @@ pub fn valid(key: &str, value: &Value) -> bool {
     match (key, value) {
         ("lang", Value::Text(l)) => LANGS.contains(&l.as_str()),
         ("zoom", Value::Num(z)) => (ZOOM_MIN..=ZOOM_MAX).contains(z),
+        // Alarms also in the computer's notification area (the host asks the browser first).
+        ("notify_system", Value::Bool(_)) => true,
         _ => false,
     }
 }
@@ -54,13 +57,17 @@ pub fn parse(json: &str) -> Vec<(String, Value)> {
         while chars.peek().is_some_and(|c| c.is_whitespace()) {
             chars.next();
         }
-        // Value: a string or a number (anything else up to the next comma is skipped).
+        // Value: a string, a number or a boolean (anything else up to the next comma is skipped).
         let value = if chars.peek() == Some(&'"') {
             chars.next();
             read_string(&mut chars).map(Value::Text)
         } else {
             let raw: String = std::iter::from_fn(|| chars.next_if(|c| *c != ',' && *c != '}')).collect();
-            raw.trim().parse::<f64>().ok().filter(|n| n.is_finite()).map(Value::Num)
+            match raw.trim() {
+                "true" => Some(Value::Bool(true)),
+                "false" => Some(Value::Bool(false)),
+                r => r.parse::<f64>().ok().filter(|n| n.is_finite()).map(Value::Num),
+            }
         };
         if let Some(v) = value {
             out.push((key, v));
@@ -95,6 +102,7 @@ pub fn to_json(items: &[(String, Value)]) -> String {
         let v = match v {
             Value::Text(t) => format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\"")),
             Value::Num(n) => format!("{n}"),
+            Value::Bool(b) => format!("{b}"),
         };
         out.push_str(&format!("  \"{k}\": {v}{}\n", if i + 1 < items.len() { "," } else { "" }));
     }
@@ -128,6 +136,7 @@ pub fn set(key: &str, value: Value) -> i32 {
     let v = match &value {
         Value::Text(t) => format!("\"{t}\""),
         Value::Num(n) => format!("{n}"),
+        Value::Bool(b) => format!("{b}"),
     };
     crate::sys::settings_set(key, &v)
 }
@@ -138,8 +147,10 @@ mod tests {
 
     #[test]
     fn parse_write_and_validate() {
-        let p = parse("{ \"lang\" : \"en\", \"zoom\": 1.25, \"x\": true, \"q\": \"a\\\"b\\u00e1\" }");
-        assert_eq!(p, vec![("lang".into(), Value::Text("en".into())), ("zoom".into(), Value::Num(1.25)), ("q".into(), Value::Text("a\"bá".into()))]);
+        let p = parse("{ \"lang\" : \"en\", \"zoom\": 1.25, \"x\": true, \"n\": null, \"q\": \"a\\\"b\\u00e1\" }");
+        assert_eq!(p, vec![("lang".into(), Value::Text("en".into())), ("zoom".into(), Value::Num(1.25)), ("x".into(), Value::Bool(true)), ("q".into(), Value::Text("a\"bá".into()))]);
+        assert!(valid("notify_system", &Value::Bool(false)) && !valid("notify_system", &Value::Num(1.0)));
+        assert_eq!(parse(&with("{}", "notify_system", Value::Bool(true))), vec![("notify_system".into(), Value::Bool(true))]);
         let j = with("{\"lang\": \"hu\"}", "zoom", Value::Num(1.5));
         assert_eq!(parse(&j), vec![("lang".into(), Value::Text("hu".into())), ("zoom".into(), Value::Num(1.5))]);
         assert_eq!(parse(&with(&j, "lang", Value::Text("de".into())))[0].1, Value::Text("de".into()));

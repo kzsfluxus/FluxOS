@@ -83,3 +83,5 @@ Letöltések mappa leválasztása = Detaching the Downloads folder
 Csatolva: {0} (csak olvasható) = Attached: {0} (read-only)
 A mappa nem csatolható: {0} = The folder could not be attached: {0}
 A Letöltések mappa csak olvasható: a Dokumentumok közé húzd a fájlokat. = The Downloads folder is read-only: drop files into Documents.
+Keresés… = Search…
+Keresés az összes dokumentumban, a szövegükben is (Enter) = Search all documents, including their text (Enter)

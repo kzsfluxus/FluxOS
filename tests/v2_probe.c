@@ -11,6 +11,9 @@
 //   X <path>               open_with                → "OW <status>"
 //   G <key> <json value>   settings_set             → "SET <status>"
 //   K <path|path…>         file_export (| between paths) → "EXP <status>"
+//   a <id> <when> <title> <body…>  alarm_set (when: YYYY-MM-DDTHH:MM, local) → "ALARM <status>"
+//   c <id|->               alarm_clear (- clears all) → "CLEAR <status>"
+//   l <app id> <text…>     app_launch: the text arrives in that app as if pasted → "LAUNCH <status>"
 //   B <mime> <0|1> <text>  browser_show (1 = print)  → "SHOW <status>"
 //   P                      logs a PANIC line, then traps
 // Results arrive as "DONE <id> <status> <data, newlines as |>"; FILES_CHANGED
@@ -32,6 +35,9 @@ IMPORT(open_with) int32_t open_with(const char *p, uint32_t n);
 IMPORT(notify) void notify(const char *t, uint32_t tn, const char *b, uint32_t bn);
 IMPORT(settings_set) int32_t settings_set(const char *k, uint32_t kn, const char *v, uint32_t vn);
 IMPORT(file_export) int32_t file_export(const char *p, uint32_t n);
+IMPORT(alarm_set) int32_t alarm_set(const char *i, uint32_t in, const char *w, uint32_t wn, const char *t, uint32_t tn, const char *b, uint32_t bn);
+IMPORT(alarm_clear) int32_t alarm_clear(const char *i, uint32_t in);
+IMPORT(app_launch) int32_t app_launch(const char *i, uint32_t in, const char *t, uint32_t tn);
 IMPORT(browser_show) int32_t browser_show(const char *b, uint32_t bn, const char *m, uint32_t mn, uint32_t print);
 IMPORT(now_ms) double now_ms(void);
 static double tick_at = 0; // 'A': log TICK on the first frame after this time
@@ -150,6 +156,15 @@ EXPORT void fx_text(uint32_t p, uint32_t n) {
       req(dialog_save(a, an, b, bn));
       break;
     }
+    case 'a': {
+      const char *w, *t, *bd;
+      an = token(&a);
+      uint32_t wn = token(&w), tn = token(&t), bdn = rest(&bd);
+      puts_("ALARM "); puti(alarm_set(a, an, w, wn, t, tn, bd, bdn)); flush();
+      break;
+    }
+    case 'l': an = token(&a); bn = rest(&b); puts_("LAUNCH "); puti(app_launch(a, an, b, bn)); flush(); break;
+    case 'c': an = token(&a); if (an == 1 && *a == '-') an = 0; puts_("CLEAR "); puti(alarm_clear(a, an)); flush(); break;
     case 'X': an = token(&a); puts_("OW "); puti(open_with(a, an)); flush(); break;
     case 'N': an = token(&a); bn = rest(&b); notify(a, an, b, bn); puts_("NOTIFIED"); flush(); break;
     case 'I': an = token(&a); bn = rest(&b); req(files_request(10, a, an, b, bn)); break;

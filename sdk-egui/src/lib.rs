@@ -19,6 +19,7 @@ pub mod pdf;
 pub mod raster;
 pub mod theme;
 
+pub use fluxos_sdk::alarms;
 pub use fluxos_sdk::files;
 /// The app's own data folder (`data/<id>/`, synchronous).
 pub use fluxos_sdk::fs as data;

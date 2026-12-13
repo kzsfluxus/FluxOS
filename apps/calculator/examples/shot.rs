@@ -17,17 +17,23 @@ fn save(r: &Renderer, path: PathBuf) {
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
-    for (sci, name, lang) in [(false, "calc-basic.png", Lang::Hu), (true, "calc-sci.png", Lang::Hu), (true, "calc-sci-en.png", Lang::En), (false, "calc-basic-de.png", Lang::De)] {
+    // FLUXOS_LANG=en renders the two main shots in that language (for the handbook).
+    let shots: Vec<(bool, &str, Lang)> = match std::env::var("FLUXOS_LANG").ok().and_then(|l| Lang::from_code(&l)) {
+        Some(l) => vec![(false, "calc-basic.png", l), (true, "calc-sci.png", l)],
+        None => vec![(false, "calc-basic.png", Lang::Hu), (true, "calc-sci.png", Lang::Hu), (true, "calc-sci-en.png", Lang::En), (false, "calc-basic-de.png", Lang::De)],
+    };
+    for (sci, name, lang) in shots {
+        let dec = |s: &str| if lang == Lang::En { s.replace(',', ".") } else { s.to_string() };
         let ctx = fluxos_egui::new_context();
         i18n::set_lang(lang);
         let mut app = Calculator::new(&ctx);
         app.history = vec![
             Entry { expr: "12×3".into(), result: "36".into() },
             Entry { expr: "1234567×8".into(), result: "9876536".into() },
-            Entry { expr: "sin(30)+√16".into(), result: "4,5".into() },
+            Entry { expr: "sin(30)+√16".into(), result: dec("4,5") },
         ];
-        app.input = if sci { "2π×cos(60".into() } else { "1250×1,27".into() };
-        if lang == Lang::De {
+        app.input = if sci { "2π×cos(60".into() } else { dec("1250×1,27") };
+        if lang == Lang::De && name == "calc-basic-de.png" {
             app.input = "1÷0".into();
             app.error = Some(fluxos_calculator::expr::Error::DivByZero);
         }

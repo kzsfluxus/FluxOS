@@ -27,6 +27,7 @@ pub const ZOOMS: [u32; 5] = [90, 100, 115, 130, 150];
 pub enum Page {
     Language,
     Size,
+    Notifications,
     Backup,
     About,
 }
@@ -184,6 +185,30 @@ impl SettingsApp {
         });
     }
 
+    /// Whether alarms also go to the computer's notification area.
+    pub fn notify_system() -> bool {
+        settings::read().into_iter().any(|(k, v)| k == "notify_system" && v == Value::Bool(true))
+    }
+
+    pub fn set_notify_system(&mut self, on: bool) {
+        let code = settings::set("notify_system", Value::Bool(on));
+        self.report(code);
+    }
+
+    fn notifications_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading(t("Értesítések"));
+        ui.add_space(6.0);
+        ui.label(t("Az emlékeztetők (például a Naptár eseményeié) a FluxOS asztalának jobb alsó sarkában jelennek meg, akkor is, ha az app nincs megnyitva. Ha rákattintasz, megnyílik az app."));
+        ui.add_space(10.0);
+        let mut on = Self::notify_system();
+        if ui.checkbox(&mut on, t("Értesítés a gép értesítési sávjában is")).changed() {
+            self.set_notify_system(on);
+        }
+        ui.label(RichText::new(t("Így akkor is látod az emlékeztetőt, ha a böngészőben másik lapon vagy. Az első bekapcsoláskor a böngésző engedélyt kér.")).color(palette::MUTED));
+        ui.add_space(10.0);
+        ui.label(RichText::new(t("Ha a FluxOS lapja be van zárva, nem érkezik értesítés. Az ilyenkor elmulasztott emlékeztetőket a következő indításkor összesítve látod (legfeljebb egy napra visszamenőleg).")).color(palette::MUTED));
+    }
+
     fn backup_page(&mut self, ui: &mut egui::Ui) {
         ui.heading(t("Biztonsági mentés"));
         ui.add_space(6.0);
@@ -264,10 +289,10 @@ impl EguiApp for SettingsApp {
             self.last_title = t("Beállítások").to_string();
             sys::set_title(&self.last_title);
         }
-        egui::Panel::left("settings-pages").resizable(false).exact_size(170.0).show(ui, |ui| {
+        egui::Panel::left("settings-pages").resizable(false).exact_size(196.0).show(ui, |ui| {
             ui.add_space(8.0);
-            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::Backup, t("Mentés")), (Page::About, t("Névjegy"))] {
-                if ui.add_sized([150.0, 30.0], egui::Button::selectable(self.page == p, label)).clicked() {
+            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::Notifications, t("Értesítések")), (Page::Backup, t("Mentés")), (Page::About, t("Névjegy"))] {
+                if ui.add_sized([176.0, 30.0], egui::Button::selectable(self.page == p, label)).clicked() {
                     self.page = p;
                 }
             }
@@ -281,6 +306,7 @@ impl EguiApp for SettingsApp {
         egui::CentralPanel::default().show(ui, |ui| match self.page {
             Page::Language => self.language_page(ui),
             Page::Size => self.size_page(ui),
+            Page::Notifications => self.notifications_page(ui),
             Page::Backup => self.backup_page(ui),
             Page::About => self.about_page(ui),
         });
@@ -323,6 +349,19 @@ mod tests {
             }
         }
         panic!("still busy");
+    }
+
+    #[test]
+    fn notification_setting_goes_through_the_host() {
+        raw::test_put_system("settings.json", None);
+        let ctx = egui::Context::default();
+        let mut a = SettingsApp::new(&ctx);
+        assert!(!SettingsApp::notify_system());
+        a.set_notify_system(true);
+        assert!(SettingsApp::notify_system() && a.status.is_empty());
+        a.set_notify_system(false);
+        assert!(!SettingsApp::notify_system());
+        raw::test_put_system("settings.json", None);
     }
 
     #[test]

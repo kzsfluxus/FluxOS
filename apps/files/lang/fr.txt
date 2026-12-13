@@ -83,3 +83,5 @@ Letöltések mappa leválasztása = Dissociation du dossier Téléchargements
 Csatolva: {0} (csak olvasható) = Associé : {0} (lecture seule)
 A mappa nem csatolható: {0} = Impossible d’associer le dossier : {0}
 A Letöltések mappa csak olvasható: a Dokumentumok közé húzd a fájlokat. = Le dossier Téléchargements est en lecture seule : déposez les fichiers dans Documents.
+Keresés… = Rechercher…
+Keresés az összes dokumentumban, a szövegükben is (Enter) = Rechercher dans tous les documents, y compris leur texte (Entrée)

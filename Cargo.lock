@@ -380,6 +380,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluxos-search"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "fluxos-egui",
+ "fluxos-office",
+ "png",
+]
+
+[[package]]
 name = "fluxos-settings"
 version = "0.1.0"
 dependencies = [

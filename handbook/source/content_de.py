@@ -24,7 +24,7 @@ DOC = [
     ("p", "FluxOS ist eine kleine, mobile Arbeitsumgebung: ein Ordner, den Sie auf einem USB-Stick, einer externen Festplatte "
           "oder der Festplatte eines beliebigen Computers aufbewahren und im Browser starten. FluxOS hat einen eigenen Desktop, "
           "eigene Fenster und Apps: eine Dateiverwaltung, einen Notizblock, einen Kalender, eine Bildbearbeitung, einen "
-          "Rechner, eine Tabellenkalkulation und eine Textverarbeitung. Es muss nichts installiert werden, und Ihre Arbeit "
+          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung und eine Suche. Es muss nichts installiert werden, und Ihre Arbeit "
           "bleibt im Ordner: Nehmen Sie den USB-Stick an einen anderen Computer mit und machen Sie dort weiter, wo Sie "
           "aufgehört haben."),
     ("p", "Die Apps laufen voneinander abgeschirmt: Sie erreichen nur das, wofür Sie ihnen eine Berechtigung gegeben haben, "
@@ -133,6 +133,7 @@ DOC = [
         "Downloads). Ein Ordner oder mehrere Elemente kommen als eine ZIP-Datei an.",
         "<b>Im Browser öffnen:</b> Eine PDF-, Bild- oder Textdatei öffnet sich in einem neuen Browser-Tab, wo Sie sie auch "
         "drucken können.",
+        '<b>Suchen:</b> Geben Sie oben rechts Wörter in das Suchfeld ein und drücken Sie die Eingabetaste; dann öffnet sich die App Suche (siehe unten).',
     ]),
     ("h3", "Der Download-Ordner des Computers"),
     ("p", "Unter den Orten finden Sie bei „Auf dem Computer“ den Eintrag <b>Downloads</b>: den Download-Ordner des Computers, "
@@ -156,6 +157,17 @@ DOC = [
         ("Entf", "In den Papierkorb"),
         ("Strg+C / Strg+X / Strg+V", "Kopieren / Ausschneiden / Einfügen"),
         ("Strg+A", "Alles auswählen"),
+    ]),
+
+    ("app", 'Suche', 'Alle Dokumente durchsuchen, in ihren Namen und in ihrem Text. Lässt sich auch über das Suchfeld in Dateien starten.'),
+    ("shot", "app:search.png", 'Suche: Treffer mit hervorgehobenem Text; Treffer im Namen zuerst'),
+    ("bullets", [
+        'Geben Sie die gesuchten Wörter ein; die Treffer werden schon während der Eingabe aktualisiert. Bei mehreren Wörtern muss jedes im Namen oder im Text der Datei vorkommen.',
+        'Groß-/Kleinschreibung und Akzente spielen standardmäßig keine Rolle: „konyv“ findet auch „Könyvtári“. Mit <b>Genaue Übereinstimmung</b> werden beide beachtet.',
+        'Text wird in .txt-, .md-, .csv-, .docx-, .odt-, .xlsx- und .ods-Dateien gefunden, andere Dateien (zum Beispiel Bilder und PDFs) nach dem Namen.',
+        'Ein Klick auf einen Treffer öffnet die Datei in der zugehörigen App.',
+        'Beim ersten Start geht die Suche alle Dokumente durch und legt einen Index an; danach liest sie nur geänderte Dateien neu ein. Den Papierkorb durchsucht sie nicht, den Download-Ordner des Computers nur, wenn Sie <b>Auch im Download-Ordner</b> einschalten.',
+        'Die Suche bittet um die Berechtigung, Ihre Dokumente zu lesen.',
     ]),
 
     ("app", "Notizen", "Ein einfacher Texteditor für .txt- und .md-Dateien, mit Tabs. Die Notizen liegen im Ordner "
@@ -192,7 +204,7 @@ DOC = [
         "Die ungarischen gesetzlichen Feiertage und weitere besondere Tage erscheinen automatisch, unabhängig von der Sprache.",
         "<b>Import…</b> / <b>Export…</b>: .ics-Dateien, die auch Google Kalender, Outlook und die Kalender von Mobiltelefonen "
         "verstehen.",
-        "Eine Erinnerung erscheint als Benachrichtigung auf dem FluxOS-Desktop, solange FluxOS geöffnet ist.",
+        "Erinnerungen erscheinen als Benachrichtigung auf dem FluxOS-Desktop, auch wenn der Kalender nicht geöffnet ist; ein Klick darauf öffnet den Kalender. War der FluxOS-Tab geschlossen, sehen Sie die verpassten Erinnerungen beim nächsten Start gesammelt (bis zu einem Tag zurück).",
     ]),
     ("shot", "app:calendar-edit.png", "Einen Termin in der Wochenansicht bearbeiten: Wiederholung und Erinnerung", {"max_h": 9}),
     ("keys", [
@@ -289,12 +301,13 @@ DOC = [
         ("Strg+Z / Strg+Y", "Rückgängig / Wiederholen"),
     ]),
 
-    ("app", "Einstellungen", "Die Sprache von FluxOS, die Größe der Oberfläche, die Sicherung und Informationen zu FluxOS."),
-    ("shot", "app:settings.png", "Einstellungen: die Sprache der Oberfläche", {"width": 12}),
+    ("app", "Einstellungen", "Die Sprache von FluxOS, die Größe der Oberfläche, Benachrichtigungen, die Sicherung und Informationen zu FluxOS."),
+    ("shot", "app:settings.png", "Einstellungen: die Sprache der Oberfläche", {"width": 10.5}),
     ("bullets", [
         "<b>Sprache:</b> Ungarisch, Englisch (britisch), Deutsch oder Französisch. Die Änderung gilt sofort, auch in bereits "
         "geöffneten Apps.",
         f"<b>Größe der Oberfläche:</b> 90–150{NB}%, für Bildschirme mit hoher oder niedriger Auflösung.",
+        "<b>Benachrichtigungen:</b> Auf Wunsch erscheinen Erinnerungen auch im Benachrichtigungsbereich des Computers, wenn im Browser ein anderer Tab geöffnet ist (beim ersten Mal fragt der Browser nach einer Berechtigung).",
         "<b>Sicherung:</b> den gesamten FluxOS-Ordner in einer ZIP-Datei auf dem Computer sichern und daraus wiederherstellen "
         "(siehe Kapitel 6).",
         "<b>Info:</b> die Version und die Lizenzen der mitgelieferten Schriftarten.",
@@ -403,6 +416,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Was als Nächstes kommt"),
-    ("p", "Die nächsten Schritte: ein verschlüsselter Tresor für vertrauliche Dateien, eine Suche über alle Dateien und neue "
+    ("p", "Die nächsten Schritte: ein verschlüsselter Tresor für vertrauliche Dateien und neue "
           "Apps: ein E-Book-Reader, eine Archivverwaltung, eine Aufgabenliste und ein Musikplayer."),
 ]

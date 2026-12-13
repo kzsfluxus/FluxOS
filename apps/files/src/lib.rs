@@ -45,6 +45,8 @@ pub struct FileManager {
     dialog: Option<NameDialog>,
     texture: Option<(u64, egui::TextureHandle)>,
     last_title: String,
+    /// The words typed into the search field (handed to the Search app).
+    pub search: String,
 }
 
 pub fn format_size(n: u64) -> String {
@@ -165,6 +167,14 @@ impl FileManager {
         }
     }
 
+    /// Hands the search words to the Search app (which starts, or comes forward).
+    pub fn open_search(&mut self) {
+        let q = self.search.trim().to_string();
+        if !q.is_empty() && fluxos_egui::sys::app_launch("search", &q) == 0 {
+            self.search.clear();
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui.add_enabled(self.model.can_go_back(), egui::Button::new("◀")).on_hover_text(t("Vissza")).clicked() {
@@ -190,6 +200,13 @@ impl FileManager {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.selectable_value(&mut self.view, View::Icons, t("Ikonok"));
                 ui.selectable_value(&mut self.view, View::List, t("Lista"));
+                ui.add_space(8.0);
+                // Opens the Search app with the words (Enter).
+                let edit = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(t("Keresés…")).desired_width(150.0))
+                    .on_hover_text(t("Keresés az összes dokumentumban, a szövegükben is (Enter)"));
+                if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    self.open_search();
+                }
             });
         });
         ui.add_space(4.0);
@@ -523,7 +540,7 @@ impl FileManager {
 impl EguiApp for FileManager {
     fn new(_ctx: &egui::Context) -> Self {
         i18n::register(&CATALOGS);
-        FileManager { model: Model::new(), view: View::List, dialog: None, texture: None, last_title: String::new() }
+        FileManager { model: Model::new(), view: View::List, dialog: None, texture: None, last_title: String::new(), search: String::new() }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
@@ -659,6 +676,19 @@ mod tests {
         m.detach_downloads();
         run(&mut m);
         assert!(m.downloads_missing);
+    }
+
+    #[test]
+    fn the_search_field_opens_the_search_app() {
+        let ctx = egui::Context::default();
+        let mut f = FileManager::new(&ctx);
+        fluxos_egui::sys::test_take_launched();
+        f.search = "  könyv  ".into();
+        f.open_search();
+        assert_eq!(fluxos_egui::sys::test_take_launched(), vec![("search".to_string(), "könyv".to_string())]);
+        assert!(f.search.is_empty());
+        f.open_search();
+        assert!(fluxos_egui::sys::test_take_launched().is_empty(), "nothing to search for");
     }
 
     #[test]

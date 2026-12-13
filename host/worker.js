@@ -51,6 +51,7 @@ window.FluxRuntime = function fluxRuntime(port) {
   function validSetting(key, value) {
     if (key === 'lang') return ['hu', 'en', 'de', 'fr'].includes(value);
     if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
+    if (key === 'notify_system') return typeof value === 'boolean';
     return false;
   }
 
@@ -95,6 +96,25 @@ window.FluxRuntime = function fluxRuntime(port) {
     clipboard_set: (p, n) => post({ t: 'clipboard', text: str(p, n) }),
     quit: () => post({ t: 'quit' }),
     notify: (tp, tn, bp, bn) => post({ t: 'notify', title: str(tp, tn), body: str(bp, bn) }),
+    // Alarms (Z2a): the host shows them at a local wall-clock time, even if the app is closed.
+    alarm_set: (ip, in_, wp, wn, tp, tn, bp, bn) => {
+      const id = str(ip, in_);
+      const when = str(wp, wn);
+      if (!id || id.length > 200 || tn === 0 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) return ST.INVALID;
+      post({ t: 'alarm_set', id, when, title: str(tp, tn), body: str(bp, bn) });
+      return ST.OK;
+    },
+    // Starts (or brings forward) another app; `text` arrives in it as if pasted (Z2b).
+    app_launch: (ip, in_, tp, tn) => {
+      const id = str(ip, in_);
+      if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || tn > 1000) return ST.INVALID;
+      post({ t: 'app_launch', id, text: str(tp, tn) });
+      return ST.OK;
+    },
+    alarm_clear: (ip, in_) => {
+      post({ t: 'alarm_clear', id: str(ip, in_) });
+      return ST.OK;
+    },
     host_frame_ms: () => hostMs,
 
     fs_list: (dst, cap) => copyOut(enc.encode([...data.keys()].sort().join('\n')), dst, cap),

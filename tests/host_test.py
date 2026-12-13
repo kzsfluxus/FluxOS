@@ -626,6 +626,80 @@ def run_v2(page, logs):
     page.wait_for_selector(".win .crash")
     check("szándékos teszt-leállás" in page.inner_text(".win .crash"), "crash overlay shows the PANIC text")
 
+    # --- app_launch (Z2b): another app starts (or comes forward) and gets the text as if pasted
+    page.evaluate("""() => { const w = window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2c');
+      if (w) w.el.querySelector('.close').click(); }""")
+    page.wait_for_timeout(300)
+    n = len(logs)
+    check(cmd("v2", "l v2c U", "LAUNCH") == "LAUNCH 0", "app_launch")
+    check(log_of("v2c", "UTC", n, 6000) is not None, "the other app started and got the text")
+    n = len(logs)
+    cmd("v2", "l v2c U", "LAUNCH")
+    check(log_of("v2c", "UTC", n) is not None and sum(1 for w in page.evaluate("() => window.FluxOS.state.windows.map((w) => w.app.manifest.id)") if w == "v2c") == 1,
+          "a running app comes forward and gets it; no second window")
+    check(cmd("v2", "l ../x U", "LAUNCH") == "LAUNCH -2", "a bad app id → INVALID")
+    check(cmd("v2", "l nincsilyen U", "LAUNCH") == "LAUNCH 0", "an unknown app: nothing happens")
+
+    # --- alarms (Z2a): notifications at a local time, even with the app closed; missed ones at the next start
+    local = """(min) => { const d = new Date(Date.now() + min * 60000); const p = (x) => String(x).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }"""
+    def alarms_file():
+        page.wait_for_timeout(600)  # the host writes alarms.json a moment later
+        return json.loads(opfs("system/alarms.json") or "{}")
+    future = page.evaluate(local, 2 * 1440)
+    check(cmd("v2", f"a holnap {future} Fogorvos 9:00", "ALARM") == "ALARM 0", "alarm_set")
+    check(cmd("v2", "a rossz tegnap Fogorvos x", "ALARM") == "ALARM -2", "a bad time → INVALID")
+    a = alarms_file().get("v2", {})
+    check("holnap" in a and a["holnap"]["title"] == "Fogorvos", f"kept in system/alarms.json {a}")
+    cmd("v2", f"a most {page.evaluate(local, -1)} Esedékes részletek", "ALARM")
+    page.wait_for_selector(".toast-title:text('Esedékes')", timeout=6000)
+    check("most" not in alarms_file().get("v2", {}), "a due alarm is shown once and forgotten")
+    check(cmd("v2", "c holnap", "CLEAR") == "CLEAR 0" and "v2" not in alarms_file(), "alarm_clear")
+    # An alarm of a closed app: clicking the notification opens the app.
+    page.evaluate("""() => { const w = window.FluxOS.state.windows.find((w) => w.app.manifest.id === 'v2b');
+      if (w) w.el.querySelector('.close').click(); }""")
+    page.wait_for_timeout(300)
+    page.evaluate("""() => { window.FluxOS.state.alarms.v2b = { z: { at: Date.now() - 1000, title: 'Zárt app', body: 'b' } }; }""")
+    page.wait_for_selector(".toast-title:text('Zárt app')", timeout=6000)
+    check(not page.evaluate("() => window.FluxOS.state.windows.some((w) => w.app.manifest.id === 'v2b')"), "the app is closed")
+    page.click(".toast:has(.toast-title:text('Zárt app'))")
+    page.wait_for_timeout(800)
+    check(page.evaluate("() => window.FluxOS.state.windows.some((w) => w.app.manifest.id === 'v2b')"), "clicking the notification opens the app")
+    # The computer's notification area: only after the browser allows it, and only when the tab is not in view.
+    page.evaluate("""() => { window.__notes = [];
+      window.Notification = class { constructor(t, o) { window.__notes.push(t + ' | ' + o.body); } };
+      window.Notification.permission = 'denied';
+      window.Notification.requestPermission = async () => window.Notification.permission; }""")
+    check(cmd("v2s", "G notify_system true", "SET") == "SET 0", "settings_set notify_system")
+    page.wait_for_timeout(500)
+    check('"notify_system": false' in (opfs("system/settings.json") or ""), "the browser refused: the setting stays off")
+    page.evaluate("() => { window.Notification.permission = 'default'; window.Notification.requestPermission = async () => (window.Notification.permission = 'granted'); }")
+    cmd("v2s", "G notify_system true", "SET")
+    page.wait_for_timeout(500)
+    check('"notify_system": true' in (opfs("system/settings.json") or ""), "the browser allowed it: on")
+    page.evaluate("() => Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true })")
+    cmd("v2", f"a rendszer {page.evaluate(local, -1)} Rendszerértesítés szöveg", "ALARM")
+    page.wait_for_timeout(3000)
+    notes = page.evaluate("() => window.__notes")
+    check(any("Rendszerértesítés" in n for n in notes), f"also in the computer's notification area {notes}")
+    page.evaluate("() => { delete document.visibilityState; }")
+    # Missed while FluxOS was closed: a summary at the next start (only from the last day).
+    page.evaluate("""async () => {
+      const h = Date.now() - 3600000;
+      const a = { v2: { m1: { at: h, title: 'Elmulasztott egy', body: '1' }, m2: { at: h + 60000, title: 'Elmulasztott kettő', body: '2' },
+                        old: { at: Date.now() - 3 * 86400000, title: 'Régi', body: '3' } } };
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('FluxOS');
+      const sys = await root.getDirectoryHandle('system');
+      const w = await (await sys.getFileHandle('alarms.json', { create: true })).createWritable();
+      await w.write(JSON.stringify(a)); await w.close();
+      await window.FluxOS.mountHandle(root, false);
+    }""")
+    page.wait_for_timeout(800)
+    toasts = page.inner_text("#toasts")
+    check(("2 missed reminders" in toasts or "2 elmulasztott" in toasts) and "Elmulasztott kettő" in toasts and "Régi" not in toasts,
+          f"missed reminders in one summary, old ones dropped {toasts[-300:]!r}")
+    check(alarms_file() == {}, "and forgotten")
+
 
 WIN_PIXEL_JS = """
 ([id, x, y]) => {

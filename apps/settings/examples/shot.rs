@@ -17,6 +17,32 @@ fn save(r: &Renderer, path: PathBuf) {
 
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "build".into()));
+    // FLUXOS_LANG=en renders the language page and the backup page in that language (for the handbook).
+    if let Some(lang) = std::env::var("FLUXOS_LANG").ok().and_then(|l| Lang::from_code(&l)) {
+        let restored = match lang {
+            Lang::Hu => "Visszaállítás",
+            Lang::En => "Restored",
+            Lang::De => "Wiederhergestellt",
+            Lang::Fr => "Restauré",
+        };
+        for (page, name) in [(Page::Language, "settings.png"), (Page::Notifications, "settings-notify.png"), (Page::Backup, "settings-backup.png")] {
+            let ctx = fluxos_egui::new_context();
+            let mut app = SettingsApp::new(&ctx);
+            i18n::set_lang(lang);
+            app.page = page;
+            if page == Page::Backup {
+                fluxos_sdk::sys::test_restore_answer(Some(&format!("{restored} 2026-12-13\n24\ncalendar,editor\nwriter")));
+                app.start_restore();
+                while app.poll_backup() {}
+            }
+            let mut r = Renderer::new(ctx, 1.0);
+            for i in 0..4 {
+                r.render(&mut app, (640, 460), i as f64 * 0.1, vec![], true);
+            }
+            save(&r, out.join(name));
+        }
+        return;
+    }
     for (lang, page) in [(Lang::Hu, Page::Language), (Lang::En, Page::Size), (Lang::De, Page::About), (Lang::Fr, Page::Language)] {
         let ctx = fluxos_egui::new_context();
         let mut app = SettingsApp::new(&ctx);

@@ -30,6 +30,7 @@
     grants: { apps: {}, associations: {} }, // system/grants.json
     settings: {},      // system/settings.json (language, zoom…)
     apps: [],          // { manifest, dir, iconUrl?, error? }
+    alarms: {},        // system/alarms.json: app id → alarm id → { at, title, body }
     windows: [],       // Win[]
     focused: null,
     z: 10,
@@ -384,6 +385,7 @@
     if (existing) {
       focusWin(existing);
       if (opts.openPath) deliverOpen(existing, opts.openPath);
+      if (opts.text) sendText(existing, opts.text);
       return;
     }
 
@@ -406,6 +408,7 @@
     win.backup = backupOk;
     startProcess(win, module, files);
     if (opts.openPath) deliverOpen(win, opts.openPath);
+    if (opts.text) win.pendingText = opts.text; // typed into the app once it is ready
   }
 
   function createWindow(app) {
@@ -793,6 +796,7 @@
         chooseMode(win);
         requestResize(win);
         for (const p of win.pendingOpen.splice(0)) deliverOpen(win, p);
+        if (win.pendingText) { sendText(win, win.pendingText); win.pendingText = null; }
         break;
       case 'output':
         win.inflight = false;
@@ -814,6 +818,13 @@
         break;
       case 'clipboard': copyText(m.text); break;
       case 'notify': toast(win, m.title, m.body); break;
+      case 'app_launch': {
+        const target = state.apps.find((a) => a.manifest.id === m.id && !a.error);
+        if (target) launch(target, { text: m.text });
+        break;
+      }
+      case 'alarm_set': setAlarm(win.app, m.id, m.when, m.title, m.body); break;
+      case 'alarm_clear': clearAlarms(win.app, m.id); break;
       case 'quit': closeWin(win); break;
       case 'write': win.vfs.set(m.path, m.bytes); break;
       case 'delete': win.vfs.delete(m.path); break;
@@ -876,7 +887,7 @@
 
   // --- Notifications (ABI v2 notify): toasts on the desktop -----------------
   const TOAST_MS = 12000;
-  function toast(win, title, body, link) {
+  function toast(win, title, body, link, onClick) {
     let box = $('toasts');
     if (!box) {
       box = document.createElement('div');
@@ -912,8 +923,132 @@
     while (box.children.length > 5) box.firstChild.remove();
     const remove = () => t.remove();
     close.addEventListener('click', (e) => { e.stopPropagation(); remove(); });
-    t.addEventListener('click', () => { remove(); if (win.proc) focusWin(win); });
+    t.addEventListener('click', () => { remove(); if (onClick) onClick(); else if (win.proc) focusWin(win); });
     setTimeout(remove, TOAST_MS);
+  }
+
+  // --- Alarms (Z2a): notifications at a set time, even with the app closed --
+  // system/alarms.json: { "<app id>": { "<alarm id>": { at: UTC ms, title, body } } }
+  const ALARMS_MAX = 500;            // per app; the latest ones are dropped beyond this
+  const ALARM_MISSED_MS = 24 * 3600_000; // missed while FluxOS was closed: shown if this recent
+  const ALARM_TICK_MS = 2000;
+  let alarmsTimer = null;
+  let alarmsSaveTimer = null;
+
+  /** "YYYY-MM-DDTHH:MM" local wall-clock time → UTC ms (the browser applies summer time), or null. */
+  function localToUtc(when) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(when || '');
+    if (!m) return null;
+    const [y, mo, d, h, mi] = m.slice(1).map(Number);
+    const t = new Date(y, mo - 1, d, h, mi);
+    return t.getMonth() === mo - 1 && t.getDate() === d && h < 24 && mi < 60 ? t.getTime() : null;
+  }
+
+  function setAlarm(app, id, when, title, body) {
+    const at = localToUtc(when);
+    if (at === null || !id || id.length > 200 || !title) return;
+    const mine = state.alarms[app.manifest.id] || (state.alarms[app.manifest.id] = {});
+    mine[id] = { at, title: title.slice(0, 200), body: (body || '').slice(0, 500) };
+    const ids = Object.keys(mine);
+    if (ids.length > ALARMS_MAX) {
+      ids.sort((a, b) => mine[a].at - mine[b].at).slice(ALARMS_MAX).forEach((x) => delete mine[x]);
+    }
+    saveAlarms();
+  }
+
+  /** Clears one alarm of the app, or all of them (id ""). */
+  function clearAlarms(app, id) {
+    const mine = state.alarms[app.manifest.id];
+    if (!mine) return;
+    if (id) delete mine[id];
+    if (!id || Object.keys(mine).length === 0) delete state.alarms[app.manifest.id];
+    saveAlarms();
+  }
+
+  function saveAlarms() {
+    if (!state.fs || !state.fs.writable) return; // read-only folder: for this session only
+    clearTimeout(alarmsSaveTimer);
+    alarmsSaveTimer = setTimeout(async () => {
+      try {
+        await state.fs.writeFile('system/alarms.json', enc.encode(JSON.stringify(state.alarms, null, 1) + '\n'));
+      } catch (e) {
+        console.error('[fluxos] alarms.json write failed', e);
+      }
+    }, 300);
+  }
+
+  /** Opens (or brings forward) the app an alarm belongs to. */
+  function openAlarmApp(app) {
+    window.focus();
+    launch(app);
+  }
+
+  /** A pseudo-window for toasts of an app that may not be running. */
+  const appWin = (app) => state.windows.find((w) => w.app === app) || { app, proc: null };
+
+  function fireAlarm(app, a) {
+    toast(appWin(app), a.title, a.body, null, () => openAlarmApp(app));
+    if (state.settings.notify_system && 'Notification' in window && Notification.permission === 'granted'
+        && document.visibilityState !== 'visible') {
+      try {
+        const n = new Notification(`${appName(app.manifest)}: ${a.title}`, { body: a.body, tag: `${app.manifest.id}:${a.at}` });
+        n.onclick = () => { n.close(); openAlarmApp(app); };
+      } catch (e) {
+        console.warn('[fluxos] system notification failed', e);
+      }
+    }
+  }
+
+  /** Shows the due alarms; with `missed`, the ones that passed while FluxOS was closed, in one summary per app. */
+  function checkAlarms(missed = false) {
+    const now = Date.now();
+    let changed = false;
+    for (const [appId, mine] of Object.entries(state.alarms)) {
+      const app = state.apps.find((a) => a.manifest.id === appId && !a.error);
+      if (!app) continue; // not installed (now): kept, in case it comes back
+      const due = Object.entries(mine).filter(([, a]) => a.at <= now).sort((x, y) => x[1].at - y[1].at);
+      if (due.length === 0) continue;
+      for (const [id] of due) delete mine[id];
+      if (Object.keys(mine).length === 0) delete state.alarms[appId];
+      changed = true;
+      if (missed) {
+        const recent = due.filter(([, a]) => now - a.at <= ALARM_MISSED_MS).map(([, a]) => a);
+        if (recent.length === 1) fireAlarm(app, recent[0]);
+        else if (recent.length > 1) {
+          const lines = recent.slice(0, 5).map((a) => `${a.title} — ${a.body}`);
+          if (recent.length > 5) lines.push('…');
+          toast(appWin(app), T('{0} elmulasztott emlékeztető', recent.length), lines.join('\n'), null, () => openAlarmApp(app));
+        }
+      } else {
+        for (const [, a] of due) fireAlarm(app, a);
+      }
+    }
+    if (changed) saveAlarms();
+  }
+
+  function startAlarms() {
+    checkAlarms(true);
+    clearInterval(alarmsTimer);
+    alarmsTimer = setInterval(() => checkAlarms(false), ALARM_TICK_MS);
+  }
+
+  /** Asks the browser for system notifications; the setting stays on only if it allows them. */
+  async function allowSystemNotifications() {
+    if (!('Notification' in window)) {
+      toast(appWin(state.apps.find((a) => a.manifest.id === 'settings') || state.apps[0]), T('Értesítések'),
+        T('Ez a böngésző nem tud értesítést küldeni a gép értesítési sávjába.'));
+      return false;
+    }
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      try { perm = await Notification.requestPermission(); } catch { perm = 'denied'; }
+    }
+    if (perm !== 'granted') {
+      toast(appWin(state.apps.find((a) => a.manifest.id === 'settings') || state.apps[0]), T('Értesítések'),
+        T('A böngésző nem engedélyezte az értesítéseket. A böngésző webhelybeállításaiban engedélyezheted.'));
+      return false;
+    }
+    return true;
   }
 
   // --- files:export: downloads, opening and printing in the browser ---------
@@ -1229,12 +1364,14 @@
   function validSetting(key, value) {
     if (key === 'lang') return ['hu', 'en', 'de', 'fr'].includes(value);
     if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
+    if (key === 'notify_system') return typeof value === 'boolean';
     return false;
   }
 
   /** Stores a setting, tells every app (SETTINGS_CHANGED) and the host's own UI. */
   async function applySetting(key, value) {
     if (!validSetting(key, value)) return;
+    if (key === 'notify_system' && value) value = await allowSystemNotifications();
     state.settings = { ...state.settings, [key]: value };
     const bytes = enc.encode(JSON.stringify(state.settings, null, 2) + '\n');
     state.system.set('settings.json', bytes);
@@ -1854,10 +1991,18 @@ folder: ${state.fs.name || ''}
     state.system = new Map();
     state.grants = { apps: {}, associations: {} };
     state.settings = {};
+    state.alarms = {};
     let tree;
     try { tree = await state.fs.readTree('system'); } catch { tree = new Map(); }
     for (const [p, bytes] of tree) {
-      if (p === 'grants.json') {
+      if (p === 'alarms.json') {
+        try {
+          const a = JSON.parse(dec.decode(bytes));
+          state.alarms = a && typeof a === 'object' && !Array.isArray(a) ? a : {};
+        } catch (e) {
+          console.warn('[fluxos] system/alarms.json is not valid JSON; ignoring it', e);
+        }
+      } else if (p === 'grants.json') {
         try {
           const g = JSON.parse(dec.decode(bytes));
           state.grants = { apps: g.apps || {}, associations: g.associations || {} };
@@ -1949,6 +2094,7 @@ folder: ${state.fs.name || ''}
     updateSync();
     await loadSystem();
     await discoverApps();
+    startAlarms();
   }
 
   async function mountHandle(handle, remember = true) {

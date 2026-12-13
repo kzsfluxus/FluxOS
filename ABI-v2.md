@@ -204,6 +204,7 @@ minden alapértéken van (magyar, 100%).
 |---|---|---|
 | `lang` | a felület nyelve: `"hu"`, `"en"`, `"de"`, `"fr"` | `"hu"` |
 | `zoom` | a felület mérete, 0,75–2,0 | 1,0 |
+| `notify_system` | az ébresztők (11.) a gép értesítési sávjában is megjelennek, ha a FluxOS lapja nincs előtérben: `true` / `false`. Bekapcsoláskor a host engedélyt kér a böngészőtől; ha nem kapja meg, `false` marad, és a host értesítésben elmagyarázza | `false` |
 
 | Import | Szignatúra | Leírás |
 |---|---|---|
@@ -226,12 +227,45 @@ hibát talál, értesítést mutat.
 | `file_export` | `(paths_ptr, paths_len) -> i32` | a files/ elemei a böngésző letöltéseként a gépre; az utak soronként. Egy fájl úgy, ahogy van; egy mappa `<név>.zip`, több elem `FluxOS-<dátum>.zip` (tömörítés nélkül, UTF-8 nevek, legfeljebb 4 GB). `0` OK, `-2` INVALID (rossz út), `-3` DENIED (nincs `files:export`, vagy nincs olvasási jog az elemhez) |
 | `browser_show` | `(bytes_ptr, bytes_len, mime_ptr, mime_len, print) -> i32` | a tartalom új böngészőlapon; `print` = 1 esetén egy rejtett keretben a böngésző nyomtatási ablaka nyílik meg. Típus: `application/pdf`, `image/png`, `image/jpeg`, `text/plain` (UTF-8); legfeljebb 64 MB. Ha a böngésző letiltja az új lapot, a host értesítést mutat egy linkkel. `0` OK, `-2` INVALID, `-3` DENIED |
 
+## 11. Ébresztők (időzített értesítések, Z2a)
+
+Az app a hostnak ad le értesítéseket egy adott helyi időpontra. A host
+`system/alarms.json`-ban tartja őket (appazonosító → ébresztő-azonosító →
+`{at, title, body}`, `at` UTC ms), és akkor is megmutatja, ha az app nem fut.
+Engedély nem kell hozzá: egy app csak a saját ébresztőit látja és módosítja.
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `alarm_set` | `(id_ptr, id_len, when_ptr, when_len, title_ptr, title_len, body_ptr, body_len) -> i32` | ébresztő beállítása vagy cseréje. `when`: helyi idő `ÉÉÉÉ-HH-NNTÓÓ:PP` alakban; a host számolja át (a nyári időszámítással együtt). Az azonosító 1–200 bájt, a cím nem lehet üres. `0` OK, `-2` INVALID |
+| `alarm_clear` | `(id_ptr, id_len) -> i32` | egy ébresztő törlése; üres azonosítóval az app összes ébresztője. `0` OK |
+
+- Appónként legfeljebb 500 ébresztő; e fölött a host a legkésőbbieket elhagyja.
+  Nem létező időpontot (pl. február 30.) a host csendben elvet.
+- Esedékességkor a host értesítést mutat az asztalon (a `notify`-éval azonos
+  formában); rákattintva elindítja vagy előre hozza az appot. Ha a
+  `notify_system` be van kapcsolva és a lap nincs előtérben, a gép értesítési
+  sávjában is megjelenik. A megmutatott ébresztőt a host elfelejti.
+- Ami a FluxOS bezárt állapotában járt le: a következő indításkor appónként egy
+  összesítő értesítés („N elmulasztott emlékeztető”), ha 24 órán belüli; a
+  régebbieket a host megjegyzés nélkül törli.
+- Csak olvasható mappánál az ébresztők csak a munkamenetre élnek.
+
+## 12. Másik app indítása szöveggel (Z2b)
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `app_launch` | `(id_ptr, id_len, text_ptr, text_len) -> i32` | elindítja (vagy előre hozza) a megadott azonosítójú appot, és a szöveget úgy kapja meg, mintha beillesztették volna (`fx_text`, legfeljebb 1000 bájt; üres szöveggel csak indít). Ismeretlen appnál nem történik semmi. `0` OK, `-2` INVALID (rossz azonosító vagy túl hosszú szöveg) |
+
+Engedély nem kell hozzá: a célapp a saját engedélyeivel fut, és ugyanúgy
+megkérdezi a felhasználót, mint kézi indításkor. A Fájlkezelő keresőmezője ezzel
+adja át a szavakat a Keresés appnak.
+
 ## Kis méretű ablakok
 
 A host a kis méretre tett ablakoknak is küld képkocka-kérést, másodpercenként
 egyszer (a látható ablakoknak minden képernyőfrissítéskor). Így az app
-időzítői (pl. a Naptár emlékeztetői) kis méretben is futnak, és a `notify`-jal
-jelezni tudnak. Kis méretű ablakra a lefagyásfigyelő nem figyel.
+időzítői kis méretben is futnak, és a `notify`-jal jelezni tudnak. (A Naptár
+emlékeztetői a Z2a óta ébresztők, lásd 11.; azok bezárt apppal is működnek.) Kis méretű ablakra a lefagyásfigyelő nem figyel.
 
 ## Behúzás a gépről
 

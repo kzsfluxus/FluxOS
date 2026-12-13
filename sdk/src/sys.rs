@@ -40,6 +40,9 @@ mod raw {
         pub fn dialog_save(n: *const u8, nn: usize, f: *const u8, fn_: usize) -> u32;
         pub fn open_with(p: *const u8, n: usize) -> i32;
         pub fn notify(t: *const u8, tn: usize, b: *const u8, bn: usize);
+        pub fn alarm_set(i: *const u8, in_: usize, w: *const u8, wn: usize, t: *const u8, tn: usize, b: *const u8, bn: usize) -> i32;
+        pub fn alarm_clear(i: *const u8, in_: usize) -> i32;
+        pub fn app_launch(i: *const u8, in_: usize, t: *const u8, tn: usize) -> i32;
         pub fn settings_set(k: *const u8, kn: usize, v: *const u8, vn: usize) -> i32;
         pub fn file_export(p: *const u8, n: usize) -> i32;
         pub fn browser_show(b: *const u8, bn: usize, m: *const u8, mn: usize, print: u32) -> i32;
@@ -143,6 +146,23 @@ mod imp {
         /// Shows a notification on the FluxOS desktop (even if the window is minimized).
         pub fn notify(title: &str, body: &str) {
             unsafe { raw::notify(title.as_ptr(), title.len(), body.as_ptr(), body.len()) }
+        }
+
+        /// Sets an alarm: `when` is local time "YYYY-MM-DDTHH:MM" (see `alarms`).
+        pub fn alarm_set(id: &str, when: &str, title: &str, body: &str) -> i32 {
+            unsafe {
+                raw::alarm_set(id.as_ptr(), id.len(), when.as_ptr(), when.len(), title.as_ptr(), title.len(), body.as_ptr(), body.len())
+            }
+        }
+
+        /// Starts (or brings forward) another app; `text` arrives in it as if pasted.
+        pub fn app_launch(id: &str, text: &str) -> i32 {
+            unsafe { raw::app_launch(id.as_ptr(), id.len(), text.as_ptr(), text.len()) }
+        }
+
+        /// Removes an alarm of this app ("" removes all).
+        pub fn alarm_clear(id: &str) -> i32 {
+            unsafe { raw::alarm_clear(id.as_ptr(), id.len()) }
         }
 
         /// Changes a system setting (`system:settings`); `value` is a JSON string or number.
@@ -567,6 +587,43 @@ mod imp {
     pub fn notify(title: &str, body: &str) { NOTIFIED.with(|n| n.borrow_mut().push((title.to_string(), body.to_string()))) }
     /// Notifications shown so far (and forgets them).
     pub fn test_take_notifications() -> Vec<(String, String)> { NOTIFIED.with(|n| std::mem::take(&mut *n.borrow_mut())) }
+
+    thread_local! {
+        /// The stub's alarms, in the order they were first set: (id, when, title, body).
+        static ALARMS: RefCell<Vec<(String, String, String, String)>> = const { RefCell::new(Vec::new()) };
+    }
+    pub fn alarm_set(id: &str, when: &str, title: &str, body: &str) -> i32 {
+        if id.is_empty() || id.len() > 200 || title.is_empty() || when.len() != 16 {
+            return -2;
+        }
+        ALARMS.with(|a| {
+            let mut a = a.borrow_mut();
+            let item = (id.to_string(), when.to_string(), title.to_string(), body.to_string());
+            match a.iter_mut().find(|x| x.0 == id) {
+                Some(x) => *x = item,
+                None => a.push(item),
+            }
+        });
+        0
+    }
+    pub fn alarm_clear(id: &str) -> i32 {
+        ALARMS.with(|a| a.borrow_mut().retain(|x| !id.is_empty() && x.0 != id));
+        0
+    }
+    thread_local! {
+        static LAUNCHED: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+    }
+    pub fn app_launch(id: &str, text: &str) -> i32 {
+        if id.is_empty() || id.len() > 64 || text.len() > 1000 {
+            return -2;
+        }
+        LAUNCHED.with(|l| l.borrow_mut().push((id.to_string(), text.to_string())));
+        0
+    }
+    /// Apps launched so far, with their text (and forgets them).
+    pub fn test_take_launched() -> Vec<(String, String)> { LAUNCHED.with(|l| std::mem::take(&mut *l.borrow_mut())) }
+    /// The alarms set so far (tests).
+    pub fn test_alarms() -> Vec<(String, String, String, String)> { ALARMS.with(|a| a.borrow().clone()) }
 }
 
 pub use imp::*;

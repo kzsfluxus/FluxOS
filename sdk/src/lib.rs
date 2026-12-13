@@ -17,6 +17,8 @@
 //! The model is immediate-mode: `frame` redraws the whole window whenever
 //! something happened (input, resize, or `ctx.request_redraw()`).
 
+#[cfg(any(feature = "abi-v2", not(any(target_arch = "wasm32", fluxos_wasm_check))))]
+pub mod alarms;
 pub mod canvas;
 #[cfg(any(feature = "abi-v2", not(any(target_arch = "wasm32", fluxos_wasm_check))))]
 pub mod files;

@@ -83,3 +83,5 @@ Letöltések mappa leválasztása = Downloads-Ordner trennen
 Csatolva: {0} (csak olvasható) = Verbunden: {0} (schreibgeschützt)
 A mappa nem csatolható: {0} = Der Ordner konnte nicht verbunden werden: {0}
 A Letöltések mappa csak olvasható: a Dokumentumok közé húzd a fájlokat. = Der Downloads-Ordner ist schreibgeschützt: Ziehen Sie Dateien nach „Dokumente“.
+Keresés… = Suchen…
+Keresés az összes dokumentumban, a szövegükben is (Enter) = Alle Dokumente durchsuchen, auch ihren Text (Eingabetaste)

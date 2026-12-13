@@ -3,7 +3,8 @@
 //! Events are private app data (`data/calendar/events.tsv`, see [`events`]),
 //! so the app needs no files/ permission: .ics import and export go through
 //! the host's file dialogs, where the user's choice is the permission.
-//! Reminders show as desktop notifications (`notify`), also while minimized.
+//! Reminders of the next 60 days are handed to the host as alarms (`alarms`), so
+//! they show as notifications even when the Calendar is closed.
 
 pub mod events;
 pub mod holidays;
@@ -17,7 +18,7 @@ use fluxos_egui::files::{self, Error, Pending};
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::locale;
 use fluxos_egui::time::{self, Date};
-use fluxos_egui::{sys, EguiApp};
+use fluxos_egui::{alarms, sys, EguiApp};
 
 /// Translations of this app's texts (the Hungarian text is the key).
 pub const CATALOGS: [Catalog; 3] = [
@@ -171,6 +172,10 @@ impl EditForm {
     }
 }
 
+/// How far ahead reminders are handed to the host, and at most how many.
+const ALARM_DAYS: i64 = 60;
+const ALARM_MAX: usize = 400;
+
 pub struct Calendar {
     pub store: Store,
     pub view: View,
@@ -181,7 +186,8 @@ pub struct Calendar {
     pub editing: Option<EditForm>,
     pub status: String,
     /// Reminders are checked up to here (local minutes since 1970).
-    last_check: i64,
+    /// The alarms last handed to the host.
+    sent_alarms: Vec<(String, Date, u32, String, String)>,
     scroll_to_morning: bool,
     /// Width left for the title beside the header buttons in the last frame.
     title_room: f32,
@@ -248,15 +254,31 @@ impl Calendar {
         self.store.events.iter().position(|e| e.uid == uid)
     }
 
-    /// Checks reminders up to `now` (local minutes) and shows the due ones.
-    pub fn check_reminders(&mut self, now: i64) {
-        if now <= self.last_check {
+    /// The reminders of the coming days as alarms (id, day, minute of day, title, body), soonest first.
+    pub fn upcoming_alarms(&self, now: i64) -> Vec<(String, Date, u32, String, String)> {
+        let mut due = self.store.due(now, now + ALARM_DAYS * 1440);
+        due.sort_by_key(|d| d.fire);
+        due.truncate(ALARM_MAX);
+        due.into_iter()
+            .map(|d| {
+                let fire_day = Date::from_days(d.fire.div_euclid(1440));
+                (format!("{}@{}", d.uid, d.day.iso()), fire_day, d.fire.rem_euclid(1440) as u32, d.title, d.body)
+            })
+            .collect()
+    }
+
+    /// Hands the coming reminders to the host as alarms (it shows them even when the
+    /// Calendar is closed); sends them again only when they changed.
+    pub fn sync_alarms(&mut self, now: i64) {
+        let list = self.upcoming_alarms(now);
+        if list == self.sent_alarms {
             return;
         }
-        for due in self.store.due(self.last_check, now) {
-            sys::notify(&due.title, &due.body);
+        alarms::clear_all();
+        for (id, day, minute, title, body) in &list {
+            let _ = alarms::set(id, *day, *minute, title, body);
         }
-        self.last_check = now;
+        self.sent_alarms = list;
     }
 
     pub fn import_dialog(&mut self) {
@@ -881,8 +903,7 @@ impl EguiApp for Calendar {
             focus_entry: true,
             editing: None,
             status: String::new(),
-            // Reminders from before the start are not shown afterwards.
-            last_check: local_minutes(now.date, now.hour * 60 + now.minute),
+            sent_alarms: Vec::new(),
             scroll_to_morning: true,
             title_room: f32::INFINITY,
             picking: None,
@@ -896,7 +917,7 @@ impl EguiApp for Calendar {
         let ctx = ui.ctx().clone();
         let now = time::now_local();
         self.today = now.date;
-        self.check_reminders(local_minutes(now.date, now.hour * 60 + now.minute));
+        self.sync_alarms(local_minutes(now.date, now.hour * 60 + now.minute));
         // Wake up for the next minute (reminders, the now line), even if idle or minimized.
         ctx.request_repaint_after(std::time::Duration::from_secs((60 - now.second as u64).max(1)));
         if self.poll_files() || self.picking.is_some() || self.reading.is_some() || self.exporting.is_some() || self.writing.is_some() {
@@ -1044,21 +1065,33 @@ mod tests {
     }
 
     #[test]
-    fn reminders_become_notifications_once() {
+    fn reminders_become_host_alarms() {
         let ctx = egui::Context::default();
         let mut c = Calendar::new(&ctx);
         let day = Date::new(2026, 12, 14);
         let mut e = Event::new(day, Some((9, 0)), "Fogorvos");
         e.remind = Some(15);
         c.store.put(e);
-        sys::test_take_notifications();
-        c.last_check = local_minutes(day, 8 * 60 + 40);
-        c.check_reminders(local_minutes(day, 8 * 60 + 45));
-        let n = sys::test_take_notifications();
-        assert_eq!(n.len(), 1);
-        assert_eq!(n[0].0, "Fogorvos");
-        c.check_reminders(local_minutes(day, 8 * 60 + 50));
-        assert!(sys::test_take_notifications().is_empty());
+        let uid = c.store.events.iter().find(|x| x.text == "Fogorvos").unwrap().uid.clone();
+        let mut weekly = Event::new(day, None, "Torna");
+        weekly.remind = Some(1440);
+        weekly.repeat = Some(Repeat { freq: Freq::Weekly, interval: 1, until: None, except: Default::default() });
+        c.store.put(weekly);
+        c.sync_alarms(local_minutes(day, 8 * 60));
+        let a = sys::test_alarms();
+        let dentist = a.iter().find(|x| x.2 == "Fogorvos").expect("dentist alarm");
+        assert_eq!((dentist.0.as_str(), dentist.1.as_str()), (format!("{uid}@2026-12-14").as_str(), "2026-12-14T08:45"));
+        // A weekly all-day event a day before: the next weeks within the window, not today's (already past).
+        let gym: Vec<_> = a.iter().filter(|x| x.2 == "Torna").map(|x| x.1.clone()).collect();
+        assert_eq!(gym.first().map(String::as_str), Some("2026-12-20T08:00"), "{gym:?}");
+        assert_eq!(gym.len(), 8, "{gym:?}");
+        // Nothing changed: nothing is sent again; a deleted event's alarm goes.
+        c.sync_alarms(local_minutes(day, 8 * 60 + 1));
+        assert_eq!(sys::test_alarms(), a);
+        c.store.remove(c.index_of(&uid).unwrap());
+        c.sync_alarms(local_minutes(day, 8 * 60 + 2));
+        assert!(!sys::test_alarms().iter().any(|x| x.2 == "Fogorvos"));
+        assert!(sys::test_take_notifications().is_empty(), "the Calendar no longer notifies by itself");
     }
 
     #[test]

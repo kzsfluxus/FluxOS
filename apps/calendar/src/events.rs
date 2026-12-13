@@ -253,6 +253,8 @@ pub fn parse_entry(s: &str) -> Option<(Option<(u32, u32)>, String)> {
 pub struct Due {
     pub uid: String,
     pub day: Date,
+    /// When the reminder fires (local minutes since 1970, see [`local_minutes`]).
+    pub fire: i64,
     pub title: String,
     pub body: String,
 }
@@ -391,7 +393,7 @@ impl Store {
                         None => t("egész nap").into(),
                     };
                     let rel = if before == 0 { String::new() } else { tf(" ({0} múlva)", &[&minutes_text(before)]) };
-                    out.push(Due { uid: e.uid.clone(), day: d, title: e.text.clone(), body: format!("{} {when}{rel}", fluxos_egui::locale::date_numeric(fluxos_egui::i18n::lang(), d)) });
+                    out.push(Due { uid: e.uid.clone(), day: d, fire, title: e.text.clone(), body: format!("{} {when}{rel}", fluxos_egui::locale::date_numeric(fluxos_egui::i18n::lang(), d)) });
                 }
                 d = d.add_days(1);
             }

@@ -1,0 +1,11 @@
+{
+  "id": "search",
+  "name": "Keresés",
+  "names": { "en": "Search", "de": "Suche", "fr": "Recherche" },
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 780, "height": 540 },
+  "permissions": ["files:read"]
+}

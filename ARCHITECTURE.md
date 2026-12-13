@@ -231,6 +231,49 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
   dönti el, mit másol vissza a helyére. Határ: 4 GB és 65 535 fájl (nincs ZIP64).
 - Ezzel a Z1 kész.
 
+### D16. Ébresztők a hostban (Z2a)
+- **Miért a host?** A Naptár eddig a saját ablakában figyelte az emlékeztetőket,
+  ezért bezárt Naptárral nem jött értesítés. Most az app a következő 60 nap
+  emlékeztetőit (legfeljebb 400-at) ébresztőként adja le, és a host akkor is
+  megmutatja őket, ha az app nem fut. Az ABI általános (`alarm_set`,
+  `alarm_clear`), más app is használhatja; engedély nem kell, mert egy app csak a
+  saját ébresztőit kezeli, és appónként legfeljebb 500 lehet.
+- **Helyi idő az ABI-ban:** az app helyi időpontot ad meg, és a host számolja át
+  a böngésző időzónájával. Így a nyári időszámítás váltása utáni ébresztők is
+  pontosak (az app csak a pillanatnyi eltérést ismeri).
+- **A Naptár csak a változást küldi:** minden percben kiszámolja a listát, és
+  csak akkor küldi újra (törlés és újrabeállítás), ha az eltér az előzőtől;
+  nyelvváltáskor ezért a szövegek is frissülnek.
+- **Elmulasztott ébresztők:** a böngészőlap bezárt állapotában semmi sem fut,
+  ezért a következő indításkor appónként egy összesítő jön (24 órán belül).
+- **A gép értesítési sávja** (`notify_system` beállítás, a böngésző Notification
+  API-ja): csak a felhasználó bekapcsolására, és csak ha a böngésző engedi;
+  csak akkor szól, ha a FluxOS lapja nincs előtérben (különben az asztali
+  értesítés elég). A `file://` megnyitás biztonságos környezet, a Chrome itt is
+  kínálja az API-t.
+
+### D17. Keresés (Z2b)
+- **App, nem host-szolgáltatás:** a Keresés egy egui-app `files:read`
+  engedéllyel. A szövegkinyerés Rustban van (`office::extract`: .txt, .md, .csv,
+  .tsv, .docx, .odt, .xlsx, .ods), ugyanazzal a ZIP- és XML-réteggel, mint a
+  Dokumentum és a Táblázat; a hostba (JS) nem kellett formátumkezelés.
+- **Index az app adatai közt** (`data/search/index.dat`): útvonal, méret,
+  módosítás ideje és a szöveg (fájlonként legfeljebb 200 000 karakter). Indításkor
+  és FILES_CHANGED-re az app bejárja a files/ mappát (a lomtár nélkül), és csak az
+  új vagy megváltozott fájlokat olvassa be, egyszerre egyet, hogy az ablak
+  válaszoljon. 20 MB fölött és a nem ismert fajtáknál (képek, PDF) csak a név
+  kerül be. Az index a Z1c-mentésbe is bekerül, és visszaállítás után sem kell
+  az egészet újraépíteni.
+- **Ékezet- és kisbetű-független keresés:** a normalizálás karakterenként egy
+  karaktert ad, így a találat helye az eredeti szövegben is ugyanott van (ebből
+  készül a kiemelt részlet). A „Pontos egyezés” kapcsoló az eredeti szövegben keres.
+- **A Letöltések mappa** csak bekapcsolásra kerül az indexbe, mert az a gépé.
+- **A Fájlkezelő keresőmezője** az új `app_launch` hívással indítja a Keresést,
+  és a szavakat beillesztésként adja át (ABI 12.). Ez általános: bármely app
+  indíthat másikat, de az a saját engedélyeivel fut.
+- A PDF-ek szövegét egyelőre nem olvassuk: a beágyazott fontok kódolása miatt
+  ez külön feladat.
+
 ## 2. Mappastruktúra az USB-n
 
 ```

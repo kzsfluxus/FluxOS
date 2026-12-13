@@ -9,6 +9,10 @@
 
   // [hu, en, de, fr]
   const TEXTS = [
+    ['{0} elmulasztott emlékeztető', '{0} missed reminders', '{0} verpasste Erinnerungen', '{0} rappels manqués'],
+    ['Értesítések', 'Notifications', 'Benachrichtigungen', 'Notifications'],
+    ['Ez a böngésző nem tud értesítést küldeni a gép értesítési sávjába.', 'This browser cannot send notifications to the computer’s notification area.', 'Dieser Browser kann keine Benachrichtigungen an den Benachrichtigungsbereich des Computers senden.', 'Ce navigateur ne peut pas envoyer de notifications dans la zone de notification de l’ordinateur.'],
+    ['A böngésző nem engedélyezte az értesítéseket. A böngésző webhelybeállításaiban engedélyezheted.', 'The browser did not allow notifications. You can allow them in the browser’s site settings.', 'Der Browser hat Benachrichtigungen nicht erlaubt. Sie können sie in den Website-Einstellungen des Browsers erlauben.', 'Le navigateur n’a pas autorisé les notifications. Vous pouvez les autoriser dans les paramètres du site du navigateur.'],
     ['A(z) „{0}” app biztonsági mentést szeretne készíteni a teljes FluxOS-mappáról (dokumentumok és appadatok), és vissza is állíthatna egy mentést új mappába.',
       'The app “{0}” would like to back up the whole FluxOS folder (documents and app data), and could restore a backup into a new folder.',
       'Die App „{0}“ möchte den gesamten FluxOS-Ordner sichern (Dokumente und App-Daten) und könnte eine Sicherung in einen neuen Ordner wiederherstellen.',
@@ -105,7 +109,7 @@
     ['Hiba: {0}', 'Error: {0}', 'Fehler: {0}', 'Erreur : {0}'],
     ['Folytatás: {0}', 'Continue: {0}', 'Fortfahren: {0}', 'Reprendre : {0}'],
     ['Nincs engedély a mappához. Nyisd meg újra.', 'No permission for the folder. Please open it again.', 'Keine Berechtigung für den Ordner. Bitte öffnen Sie ihn erneut.', 'Pas d’autorisation pour le dossier. Veuillez le rouvrir.'],
-    ['Válaszd ki a FluxOS mappát (amelyikben ez az {0} van).', 'Choose the FluxOS folder (the one containing this {0}).', 'Wählen Sie den FluxOS-Ordner (den, der diese {0} enthält).', 'Choisissez le dossier FluxOS (celui qui contient ce fichier {0}).'],
+    ['Válaszd ki a FluxOS-mappát (amelyikben ez az {0} van).', 'Choose the FluxOS folder (the one containing this {0}).', 'Wählen Sie den FluxOS-Ordner (den, der diese {0} enthält).', 'Choisissez le dossier FluxOS (celui qui contient ce fichier {0}).'],
     ['Mappa megnyitása', 'Open folder', 'Ordner öffnen', 'Ouvrir le dossier'],
     ['Megnyitás csak olvashatóként', 'Open read-only', 'Schreibgeschützt öffnen', 'Ouvrir en lecture seule'],
     ['Asztal', 'Desktop', 'Schreibtisch', 'Bureau'],

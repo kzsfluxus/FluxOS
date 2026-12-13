@@ -7,8 +7,10 @@ mappa: minden bemásolt app egy Rustból fordított `.wasm` fájl, saját
 ablakkal és saját adatmappával. A böngésző a futtatókörnyezet, telepíteni
 semmit nem kell.
 
-Appok: **Jegyzet** (szövegszerkesztő), **Naptár**, **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben, a gép Letöltések mappája csak olvasásra), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; biztonsági mentés zip-be és visszaállítás; névjegy).
+Appok: **Jegyzet** (szövegszerkesztő), **Naptár** (emlékeztetők bezárt Naptárral is), **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben, a gép Letöltések mappája csak olvasásra), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Keresés** (fájlnevek és a dokumentumok szövege, ékezetfüggetlenül), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; értesítések; biztonsági mentés zip-be és visszaállítás; névjegy).
 Az architektúrát és az ABI-t az [ARCHITECTURE.md](ARCHITECTURE.md) írja le.
+
+Felhasználói kézikönyv négy nyelven a `handbook/` mappában: magyar, angol, német és francia PDF.
 
 ## Fordítás
 
@@ -116,13 +118,14 @@ host/          böngészős host (index.html, host.js, worker.js, gl.js, dialogs
 assets/system/ a meghajtó system/ mappája (közös fontok és fonts.conf)
 sdk/           Rust SDK: ABI-kötések (v1 és v2), canvas, font, input, ui, fs, files, time
 sdk-egui/      egui-integráció: ABI v2, WebGL-es mesh mód, szoftveres tartalék, rendszerfontok, fordítás (i18n), nagyítás
-apps/          editor, calendar, photo, calculator, files, sheet, writer, settings, egui-spike (mind egui SDK, ABI v2);
+apps/          editor, calendar, photo, calculator, files, sheet, writer, settings, search, egui-spike (mind egui SDK, ABI v2);
                fordításaik: apps/<id>/lang/{en,de,fr}.txt
-office/        közös office-réteg: ZIP, XML, szövegkódolás (.xlsx, .ods, .docx, .odt)
+office/        közös office-réteg: ZIP, XML, szövegkódolás, szövegkinyerés kereséshez (.xlsx, .ods, .docx, .odt)
 media/         közös képréteg: PNG/JPEG kódolás és dekódolás, EXIF-tájolás (Fotó, Dokumentum)
 pdf/           közös PDF-író: oldalak, beágyazott (részhalmaz) fontok, vonalak, képek (Dokumentum, Táblázat)
 tests/         host end-to-end teszt + C ABI-szonda
 sample-files/  mintadokumentumok a files/ mappába (első indításhoz)
+handbook/      felhasználói kézikönyv (PDF, 4 nyelv); forrása: handbook/source/ (make_handbook.py, content_<nyelv>.py, host_shots.py)
 ```
 
 A beágyazott betűkészlet a DejaVu Sans Mono (licenc: `sdk/assets/DejaVu-LICENSE.txt`).

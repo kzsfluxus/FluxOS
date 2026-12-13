@@ -27,7 +27,7 @@ DOC = [
     ("p", "FluxOS est un petit environnement de travail portable : un dossier que vous pouvez garder sur une clé USB, un disque "
           "externe ou le disque de n’importe quel ordinateur, et que vous lancez dans votre navigateur. Il possède son propre "
           "bureau, ses fenêtres et ses applications : un gestionnaire de fichiers, un bloc-notes, un agenda, un éditeur "
-          "d’images, une calculatrice, un tableur et un traitement de texte. Rien à installer, et votre travail reste dans le "
+          "d’images, une calculatrice, un tableur, un traitement de texte et un outil de recherche. Rien à installer, et votre travail reste dans le "
           "dossier : emportez la clé USB sur un autre ordinateur et reprenez là où vous vous étiez arrêté."),
     ("p", "Les applications sont isolées les unes des autres : elles n’accèdent qu’à ce que vous avez autorisé, et aucun "
           "fichier ne sort de FluxOS vers votre ordinateur sans que vous le demandiez (téléchargement, impression)."),
@@ -142,6 +142,7 @@ DOC = [
         "fichier zip.",
         "<b>Ouvrir dans le navigateur :</b> un fichier PDF, une image ou un fichier texte s’ouvre dans un nouvel onglet du "
         "navigateur, d’où vous pouvez aussi l’imprimer.",
+        '<b>Rechercher :</b> tapez des mots dans le champ de recherche en haut à droite et appuyez sur Entrée pour ouvrir l’application Recherche (voir plus bas).',
     ]),
     ("h3", "Le dossier Téléchargements de l’ordinateur"),
     ("p", "Parmi les emplacements, sous « Sur l’ordinateur », vous trouverez <b>Téléchargements</b> : le dossier "
@@ -165,6 +166,17 @@ DOC = [
         ("Suppr", "Mettre à la corbeille"),
         ("Ctrl+C / Ctrl+X / Ctrl+V", "Copier / couper / coller"),
         ("Ctrl+A", "Tout sélectionner"),
+    ]),
+
+    ("app", 'Recherche', 'Rechercher dans tous vos documents, dans leurs noms comme dans leur texte. L’application peut aussi être lancée depuis le champ de recherche de Fichiers.'),
+    ("shot", "app:search.png", 'Recherche : résultats avec le texte trouvé mis en évidence ; les correspondances dans le nom d’abord'),
+    ("bullets", [
+        'Tapez les mots recherchés ; les résultats se mettent à jour pendant la saisie. Avec plusieurs mots, chacun doit figurer dans le nom ou le texte du fichier.',
+        'Par défaut, les majuscules, les minuscules et les accents ne comptent pas : « konyv » trouve aussi « Könyvtári ». Activez <b>Correspondance exacte</b> pour qu’ils comptent.',
+        'Le texte est trouvé dans les fichiers .txt, .md, .csv, .docx, .odt, .xlsx et .ods, les autres fichiers (par exemple les images et les PDF) par leur nom.',
+        'Cliquez sur un résultat pour ouvrir le fichier dans l’application correspondante.',
+        'Au premier lancement, Recherche parcourt tous vos documents et crée un index ; ensuite, elle ne relit que les fichiers modifiés. Elle ne cherche pas dans la corbeille, et dans le dossier Téléchargements de l’ordinateur seulement si vous activez <b>Aussi dans le dossier Téléchargements</b>.',
+        'Recherche demande l’autorisation de lire vos documents.',
     ]),
 
     ("app", "Notes", "Un éditeur de texte simple pour les fichiers .txt et .md, avec des onglets. Les notes sont rangées dans "
@@ -201,7 +213,7 @@ DOC = [
         "Les jours fériés et autres dates particulières de Hongrie s’affichent automatiquement, quelle que soit la langue.",
         "<b>Import…</b> / <b>Export… :</b> fichiers .ics, que Google Agenda, Outlook et les agendas des téléphones "
         "comprennent aussi.",
-        "Un rappel s’affiche sous forme de notification sur le bureau de FluxOS, tant que FluxOS est ouvert.",
+        "Les rappels s’affichent sous forme de notification sur le bureau de FluxOS, même si le Calendrier n’est pas ouvert ; un clic dessus ouvre le Calendrier. Si l’onglet de FluxOS était fermé, les rappels manqués s’affichent ensemble au prochain démarrage (jusqu’à un jour en arrière).",
     ]),
     ("shot", "app:calendar-edit.png", "Modifier un événement en vue hebdomadaire : répétition et rappel", {"max_h": 9}),
     ("keys", [
@@ -303,12 +315,13 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Annuler / rétablir"),
     ]),
 
-    ("app", "Paramètres", "La langue de FluxOS, la taille de l’interface, la sauvegarde et les informations sur FluxOS."),
-    ("shot", "app:settings.png", "Paramètres : la langue de l’interface", {"width": 12}),
+    ("app", "Paramètres", "La langue de FluxOS, la taille de l’interface, les notifications, la sauvegarde et les informations sur FluxOS."),
+    ("shot", "app:settings.png", "Paramètres : la langue de l’interface", {"width": 10.5}),
     ("bullets", [
         "<b>Langue :</b> hongrois, anglais (britannique), allemand ou français. Le changement s’applique immédiatement, même "
         "dans les applications déjà ouvertes.",
         "<b>Taille de l’interface :</b> de 90 à 150 %, pour les écrans à haute ou basse résolution.",
+        "<b>Notifications :</b> vous pouvez faire apparaître les rappels aussi dans la zone de notification de l’ordinateur quand un autre onglet du navigateur est ouvert (la première fois, le navigateur demande une autorisation).",
         "<b>Sauvegarde :</b> sauvegarder tout le dossier FluxOS dans un fichier zip sur l’ordinateur, et le restaurer à partir "
         "de celui-ci (voir le chapitre 6).",
         "<b>À propos :</b> la version et les licences des polices fournies.",
@@ -419,7 +432,7 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Prochaines étapes"),
-    ("p", "Les prochaines étapes : un coffre chiffré pour les fichiers confidentiels, une recherche dans tous les fichiers, et "
+    ("p", "Les prochaines étapes : un coffre chiffré pour les fichiers confidentiels, et "
           "de nouvelles applications : une liseuse de livres numériques, un gestionnaire d’archives, une liste de tâches et un "
           "lecteur de musique."),
 ]

@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. Mi a FluxOS?"),
     ("p", "A FluxOS egy kicsi, hordozható munkakörnyezet: egy mappa, amelyet pendrive-on, külső lemezen vagy bármelyik gép "
           "lemezén tarthatsz, és a böngészőben indíthatsz el. Saját asztala, ablakai és appjai vannak: fájlkezelő, jegyzettömb, "
-          "naptár, képszerkesztő, számológép, táblázatkezelő és szövegszerkesztő. Semmit sem kell telepíteni, és a munkád a "
+          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő és kereső. Semmit sem kell telepíteni, és a munkád a "
           "mappában marad: ha a pendrive-ot egy másik géphez viszed, ott folytathatod, ahol abbahagytad."),
     ("p", "Az appok egymástól elszigetelten futnak: csak ahhoz férnek hozzá, amihez engedélyt adtál, és fájl csak akkor kerül "
           "ki a gépedre, ha te kéred (letöltés, nyomtatás)."),
@@ -121,6 +121,7 @@ DOC = [
         "<b>Letöltés a gépre:</b> a böngésző letöltésként a gépre menti a kijelölt fájlt (általában a Letöltések mappába). "
         "Mappa vagy több elem egyetlen zip-fájlba kerül.",
         "<b>Megnyitás a böngészőben:</b> PDF, kép vagy szövegfájl új böngészőlapon nyílik meg; onnan ki is nyomtathatod.",
+        '<b>Keresés:</b> a jobb felső keresőmezőbe írt szavakra Enter után a Keresés app nyílik meg (lásd lent).',
     ]),
     ("h3", "A gép Letöltések mappája"),
     ("p", "A Helyek között „A gépen” alatt található a <b>Letöltések</b>: a gép saját Letöltések mappája, ahová a böngésző az "
@@ -142,6 +143,17 @@ DOC = [
         ("Delete", "Lomtárba"),
         ("Ctrl+C / Ctrl+X / Ctrl+V", "Másolás / kivágás / beillesztés"),
         ("Ctrl+A", "Minden elem kijelölése"),
+    ]),
+
+    ("app", 'Keresés', 'Keresés az összes dokumentumban: a fájlnevekben és a szövegükben is. A Fájlkezelő keresőmezőjéből is indítható.'),
+    ("shot", "app:search.png", 'Keresés: a találatok kiemelt szövegrészlettel; elöl a név szerinti találatok'),
+    ("bullets", [
+        'Írd be a keresett szavakat; a találatok gépelés közben frissülnek. Több szó esetén mindegyiknek szerepelnie kell a fájl nevében vagy szövegében.',
+        'Alapból nem számít a kis- és nagybetű, sem az ékezet: a „konyv” megtalálja a „Könyvtári” szót is. A <b>Pontos egyezés</b> bekapcsolásával mindkettő számít.',
+        'Szöveget a .txt, .md, .csv, .docx, .odt, .xlsx és .ods fájlokban talál; a többi fájlt (például a képeket és a PDF-eket) név szerint.',
+        'Ha egy találatra kattintasz, a fájl a hozzá tartozó appban nyílik meg.',
+        'Az első indításkor a Keresés átnézi az összes dokumentumot, és indexet készít; később csak a megváltozott fájlokat olvassa be újra. A lomtárban nem keres, a gép Letöltések mappájában pedig csak akkor, ha bekapcsolod (<b>A Letöltések mappában is</b>).',
+        'A Keresés a dokumentumok olvasására kér engedélyt.',
     ]),
 
     ("app", "Jegyzet", "Egyszerű szövegszerkesztő .txt és .md fájlokhoz, fülekkel. A jegyzetek a Dokumentumok/Jegyzetek "
@@ -174,7 +186,7 @@ DOC = [
         "Ismétlődő eseménynél törölheted csak az adott alkalmat vagy az egész sorozatot.",
         "A magyarországi munkaszüneti napok és ünnepek automatikusan megjelennek.",
         "<b>Import…</b> / <b>Export…</b>: .ics fájl, amelyet a Google Naptár, az Outlook és a telefonok naptára is ismer.",
-        "Az emlékeztető értesítésként jelenik meg a FluxOS asztalán, amíg a FluxOS nyitva van.",
+        "Az emlékeztetők akkor is megjelennek értesítésként a FluxOS asztalán, ha a Naptár nincs megnyitva; ha rákattintasz, megnyílik a Naptár. Ha a FluxOS lapja zárva volt, a következő indításkor összesítve látod az elmulasztottakat (legfeljebb egy napra visszamenőleg).",
     ]),
     ("shot", "app:calendar-edit.png", "Esemény szerkesztése heti nézetben: ismétlődés és emlékeztető", {"max_h": 9}),
     ("keys", [
@@ -265,11 +277,12 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Visszavonás / újra"),
     ]),
 
-    ("app", "Beállítások", "A FluxOS nyelve, a felület mérete, a biztonsági mentés és a névjegy."),
-    ("shot", "app:settings.png", "Beállítások: a felület nyelve", {"width": 12}),
+    ("app", "Beállítások", "A FluxOS nyelve, a felület mérete, az értesítések, a biztonsági mentés és a névjegy."),
+    ("shot", "app:settings.png", "Beállítások: a felület nyelve", {"width": 10.5}),
     ("bullets", [
         "<b>Nyelv:</b> magyar, angol (brit), német vagy francia. Azonnal érvénybe lép, a már nyitott appokban is.",
         "<b>Felület mérete:</b> 90–150%, nagy vagy kis felbontású kijelzőhöz.",
+        "<b>Értesítések:</b> bekapcsolhatod, hogy az emlékeztetők a gép értesítési sávjában is megjelenjenek, ha a böngészőben másik lapon vagy (az első alkalommal a böngésző engedélyt kér).",
         "<b>Mentés:</b> a teljes FluxOS-mappa mentése egy zip-fájlba a gépen, és visszaállítás belőle (lásd a 6. fejezetet).",
         "<b>Névjegy:</b> a verziószám és a mellékelt betűkészletek licencei.",
         "A nyelv váltása nem változtatja meg a dokumentumaid tartalmát és a fájlformátumokat.",
@@ -369,6 +382,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Ami még készül"),
-    ("p", "A következő lépések: titkosított széf a bizalmas fájloknak, keresés az összes fájlban, valamint új appok: "
+    ("p", "A következő lépések: titkosított széf a bizalmas fájloknak, valamint új appok: "
           "e-könyv-olvasó, archívumkezelő, teendőlista és zenelejátszó."),
 ]
