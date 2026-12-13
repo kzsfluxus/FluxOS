@@ -21,4 +21,5 @@ már létezik = existe déjà
 írási/olvasási hiba = erreur de lecture/écriture
 megszakítva = annulé
 a meghajtó csak olvasható = le lecteur est en lecture seule
+a széf zárva van = le coffre est verrouillé
 ismeretlen hiba = erreur inconnue

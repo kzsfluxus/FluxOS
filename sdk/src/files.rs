@@ -33,6 +33,8 @@ pub enum Error {
     Cancelled,
     /// The drive was opened read-only.
     ReadOnly,
+    /// The vault is closed (and the user did not open it when asked).
+    Locked,
     Other(i32),
 }
 
@@ -46,6 +48,7 @@ impl Error {
             -5 => Error::Io,
             -6 => Error::Cancelled,
             -7 => Error::ReadOnly,
+            -8 => Error::Locked,
             n => Error::Other(n),
         }
     }
@@ -60,6 +63,7 @@ impl Error {
             Error::Io => "írási/olvasási hiba",
             Error::Cancelled => "megszakítva",
             Error::ReadOnly => "a meghajtó csak olvasható",
+            Error::Locked => "a széf zárva van",
             Error::Other(_) => "ismeretlen hiba",
         }
     }
@@ -258,6 +262,53 @@ pub fn detach_downloads() -> Pending<()> {
     request(12, "", &[], unit)
 }
 
+/// The encrypted vault (Z2c): "@vault/…" paths while it is open. Apps that manage
+/// files (`files:manage`) see all of it; others only the vault files the user picked
+/// for them in a dialog or opened from the Files app.
+pub const VAULT: &str = "@vault";
+
+/// Whether a path is in the vault.
+pub fn in_vault(path: &str) -> bool {
+    path == VAULT || path.starts_with("@vault/")
+}
+
+/// Whether there is a vault on the drive, and whether it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultStatus {
+    None,
+    Locked,
+    Unlocked,
+}
+
+/// The vault's state (`files:manage`).
+pub fn vault_status() -> Pending<VaultStatus> {
+    request(15, "", &[], |d| match d.as_slice() {
+        b"unlocked" => VaultStatus::Unlocked,
+        b"locked" => VaultStatus::Locked,
+        _ => VaultStatus::None,
+    })
+}
+
+/// Makes a vault: the host asks for the password and shows the recovery code (`files:manage`).
+pub fn vault_create() -> Pending<()> {
+    request(16, "", &[], unit)
+}
+
+/// Opens the vault: the host asks for the password (or the recovery code).
+pub fn vault_unlock() -> Pending<()> {
+    request(17, "", &[], unit)
+}
+
+/// Closes the vault (it also closes by itself after a while without use).
+pub fn vault_lock() -> Pending<()> {
+    request(18, "", &[], unit)
+}
+
+/// Changes the vault's password (the host asks for the old and the new one).
+pub fn vault_change_password() -> Pending<()> {
+    request(19, "", &[], unit)
+}
+
 /// A finished backup: the zip file's name, and how many files (and bytes) went in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Backup {
@@ -274,6 +325,15 @@ pub struct Restore {
     pub files: u64,
     pub apps: Vec<String>,
     pub skipped_apps: Vec<String>,
+    /// The backup's vault: restored (the drive had none), skipped (it has one), or none in the backup.
+    pub vault: RestoredVault,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoredVault {
+    None,
+    Restored,
+    Skipped,
 }
 
 fn backup_result(d: Vec<u8>) -> Backup {
@@ -286,7 +346,17 @@ fn restore_result(d: Vec<u8>) -> Restore {
     let t = String::from_utf8_lossy(&d);
     let mut l = t.split('\n');
     let list = |x: Option<&str>| x.unwrap_or("").split(',').filter(|a| !a.is_empty()).map(String::from).collect();
-    Restore { folder: l.next().unwrap_or("").into(), files: l.next().and_then(|x| x.parse().ok()).unwrap_or(0), apps: list(l.next()), skipped_apps: list(l.next()) }
+    Restore {
+        folder: l.next().unwrap_or("").into(),
+        files: l.next().and_then(|x| x.parse().ok()).unwrap_or(0),
+        apps: list(l.next()),
+        skipped_apps: list(l.next()),
+        vault: match l.next() {
+            Some("restored") => RestoredVault::Restored,
+            Some("skipped") => RestoredVault::Skipped,
+            _ => RestoredVault::None,
+        },
+    }
 }
 
 /// Backs up the whole FluxOS folder (documents without the bin, and every app's data)
@@ -376,6 +446,26 @@ pub fn print(bytes: &[u8], kind: Shown) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vault_requests() {
+        sys::test_vault(0);
+        assert_eq!(wait(vault_status()).unwrap(), VaultStatus::None);
+        assert_eq!(wait(read("@vault/titok.txt")).err(), Some(Error::NotFound));
+        sys::test_vault_answer(-6);
+        assert_eq!(wait(vault_create()).err(), Some(Error::Cancelled));
+        sys::test_vault_answer(0);
+        wait(vault_create()).unwrap();
+        assert_eq!(wait(vault_status()).unwrap(), VaultStatus::Unlocked);
+        wait(write("@vault/titok.txt", b"psszt")).unwrap();
+        wait(vault_lock()).unwrap();
+        assert_eq!(wait(vault_status()).unwrap(), VaultStatus::Locked);
+        assert_eq!(wait(read("@vault/titok.txt")).err(), Some(Error::Locked));
+        wait(vault_unlock()).unwrap();
+        assert_eq!(wait(read("@vault/titok.txt")).unwrap(), b"psszt");
+        assert!(in_vault("@vault/a") && in_vault(VAULT) && !in_vault("@vaultx"));
+        sys::test_vault(0);
+    }
 
     #[test]
     fn backup_and_restore_answers() {

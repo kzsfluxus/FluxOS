@@ -107,7 +107,12 @@ szerint (nincs `..`, nincs abszolút útvonal). A gyökér listázásához üres
 | 11 | ATTACH_DOWNLOADS | – | – | a csatolt mappa neve | read; a host elmagyarázza, majd a böngésző mappaválasztója nyílik meg (`startIn: downloads`). Elutasítva: `-6` |
 | 12 | DETACH_DOWNLOADS | – | – | – | read; a host elfelejti a mappát, abban semmi sem változik |
 | 13 | BACKUP | – | – | `<fájlnév>\n<fájlok száma>\n<bájtok>` | `system:backup`; lásd lent. Elutasítva: `-6`; 4 GB vagy 65 535 fájl fölött `-5` |
-| 14 | RESTORE | – | – | `<új mappa>\n<fájlok száma>\n<visszatöltött appok>\n<kihagyott appok>` (az appok vesszővel) | `system:backup`; lásd lent. Elutasítva: `-6`; nem FluxOS-mentés: `-2`; csak olvasható meghajtón `-7` |
+| 14 | RESTORE | – | – | `<új mappa>\n<fájlok száma>\n<visszatöltött appok>\n<kihagyott appok>\n<széf>` (az appok vesszővel; széf: `restored`, `skipped` vagy `none`) | `system:backup`; lásd lent. Elutasítva: `-6`; nem FluxOS-mentés: `-2`; csak olvasható meghajtón `-7` |
+| 15 | VAULT_STATUS | – | – | `none`, `locked` vagy `unlocked` | manage (13.) |
+| 16 | VAULT_CREATE | – | – | – | manage; a host kéri be a jelszót és mutatja a helyreállítási kódot. Elutasítva `-6`, ha már van: `-4` |
+| 17 | VAULT_UNLOCK | – | – | – | manage; a host kéri be a jelszót (vagy a helyreállítási kódot és új jelszót). Elutasítva `-6` |
+| 18 | VAULT_LOCK | – | – | – | manage |
+| 19 | VAULT_PASSWORD | – | – | – | manage; a host kéri be a régi és az új jelszót. Elutasítva `-6` |
 | 10 | IMPORT | célmappa (`""` = gyökér) | a DROP esemény azonosítója (decimális szöveg) | a bemásolt legfelső elemek útvonalai, soronként | write; a bedobott fájlokat és mappákat szerkezetükkel együtt írja a célmappába, foglalt névnél „ (2)”, „ (3)”… utótaggal; egy behúzás egyszer importálható (utána `-1`) |
 
 **Befejezés:** a host egy eseményt küld: `fx_event(9 FILES_DONE, req, status, len)`.
@@ -134,7 +139,7 @@ bejegyzések csak akkor, ha az appnak még nincsenek adatai és nem fut; a több
 kimarad. Tömörített (deflate) zip-et is olvas, máshol készült mentéshez.
 
 Státuszkódok: `0` OK, `-1` NOT_FOUND, `-2` INVALID_PATH, `-3` DENIED,
-`-4` EXISTS, `-5` IO, `-6` CANCELLED, `-7` READ_ONLY.
+`-4` EXISTS, `-5` IO, `-6` CANCELLED, `-7` READ_ONLY, `-8` LOCKED (a széf zárva, lásd 13.).
 
 **Listaformátum:** soronként egy bejegyzés, UTF-8:
 `<d|f>\t<méret bájtban>\t<módosítás, Unix ms>\t<név>\n`
@@ -204,6 +209,7 @@ minden alapértéken van (magyar, 100%).
 |---|---|---|
 | `lang` | a felület nyelve: `"hu"`, `"en"`, `"de"`, `"fr"` | `"hu"` |
 | `zoom` | a felület mérete, 0,75–2,0 | 1,0 |
+| `vault_lock_minutes` | ennyi perc használat nélkül a széf bezáródik: `5`, `10` vagy `30` | `10` |
 | `notify_system` | az ébresztők (11.) a gép értesítési sávjában is megjelennek, ha a FluxOS lapja nincs előtérben: `true` / `false`. Bekapcsoláskor a host engedélyt kér a böngészőtől; ha nem kapja meg, `false` marad, és a host értesítésben elmagyarázza | `false` |
 
 | Import | Szignatúra | Leírás |
@@ -259,6 +265,45 @@ Engedély nem kell hozzá: egy app csak a saját ébresztőit látja és módos�
 Engedély nem kell hozzá: a célapp a saját engedélyeivel fut, és ugyanúgy
 megkérdezi a felhasználót, mint kézi indításkor. A Fájlkezelő keresőmezője ezzel
 adja át a szavakat a Keresés appnak.
+
+## 13. A titkosított széf (Z2c)
+
+A széf a meghajtó `vault/` mappájában van, titkosítva (a fájlnevek is); az appok
+`@vault/…` útvonalakkal érik el, amíg nyitva van. A titkosítás a hostban fut
+(`host/vault.js`, WebCrypto), az appok sem a jelszót, sem a kulcsot nem látják.
+
+- **Kulcsok:** egy véletlen, 256 bites főkulcs titkosít mindent (AES-GCM, minden
+  írásnál új, véletlen 12 bájtos IV). A főkulcsot a jelszóból képzett kulcs
+  (PBKDF2-SHA256, 600 000 ismétlés, 16 bájtos só) és külön a helyreállítási
+  kódból képzett kulcs (HKDF-SHA256; a kód 120 véletlen bit, 24 Crockford-base32
+  karakter) is becsomagolja. Jelszócserénél csak a csomagolás változik. Nyitott
+  széfnél a főkulcs nem kiolvasható `CryptoKey` a memóriában.
+- **Fájlok a meghajtón:** `vault/vault.json` (nyílt fejléc: verzió, KDF, só, a két
+  becsomagolt főkulcs), `vault/index.bin` (titkosított index: utak → véletlen
+  azonosító, méret, dátum), `vault/data/<id>.bin` (a fájlok, 4 KiB-os egészekre
+  kiegészítve). Minden titkosított adat a helyéhez kötött (kiegészítő adat: `index`,
+  illetve `file:<id>`): a megváltozott vagy felcserélt fájl olvasása `-5` IO hiba.
+  Írásnál az új tartalom új azonosítóra kerül, ezután az index, végül a régi fájl
+  törlődik; a gazdátlan maradékokat a következő nyitás eltakarítja. Egy fájl
+  legfeljebb 256 MB (különben `-2`).
+- **Hozzáférés:** a `files:manage` szintű app (a Fájlkezelő) mindent lát és kezel;
+  a többi app csak azt a széfbeli fájlt olvashatja és írhatja, amelyet a
+  felhasználó a megnyitás/mentés ablakban választott ki, vagy amelyet a
+  Fájlkezelőből nyitott meg (listázni nem tudja: `-3`). Az ablakokban a „Széf” hely
+  nyitott széfnél jelenik meg.
+- **Zárt széf:** ha egy app széfbeli fájlt olvas vagy ír, a host felkínálja a
+  nyitást; ha a felhasználó nem nyitja ki, az eredmény `-8` LOCKED. Ha nincs
+  széf: `-1`.
+- **Törlés** (TRASH) a széfben végleges (eredménye üres): a lomtár a széfen kívül
+  van, oda nem kerülhet titkosítatlan másolat. Magát a `@vault` gyökeret nem lehet
+  törölni, mozgatni vagy másolni (`-2`).
+- **Automatikus zárás:** `vault_lock_minutes` perc használat (és a FluxOS-ban
+  kattintás, billentyű) nélkül, és a lap bezárásakor. 5 rossz jelszó után a host
+  egyre többet vár (2, 4 … legfeljebb 60 s).
+- **Mentés:** a `vault/` mappa úgy kerül a mentésbe, ahogy a meghajtón van
+  (titkosítva). Visszaállításkor csak akkor jön vissza, ha a meghajtón még nincs
+  széf (egy meghajtón egy széf lehet).
+- A Keresés nem keres a széfben: a listázásához `files:manage` kell.
 
 ## Kis méretű ablakok
 

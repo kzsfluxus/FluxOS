@@ -21,4 +21,5 @@ már létezik = already exists
 írási/olvasási hiba = read/write error
 megszakítva = cancelled
 a meghajtó csak olvasható = the drive is read-only
+a széf zárva van = the vault is locked
 ismeretlen hiba = unknown error

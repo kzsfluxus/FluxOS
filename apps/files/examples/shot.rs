@@ -97,4 +97,20 @@ fn main() {
     app.model.click("olvasónapló-sablon.pdf", false);
     frame(&mut r, &mut app, 4);
     save(&r, out.join("files-downloads.png"));
+
+    // The vault: not made yet, then open with a few files.
+    sys::test_vault(0);
+    app.model.open_place(fluxos_files::model::Place::Vault);
+    frame(&mut r, &mut app, 6);
+    save(&r, out.join("files-vault-new.png"));
+    sys::test_put_shared("@vault/Személyes/útlevél-másolat.pdf", &[0; 640_000]);
+    sys::test_put_shared("@vault/jelszavak.txt", &[0; 2_100]);
+    sys::test_put_shared("@vault/olvasói adatok 2026.xlsx", &[0; 48_000]);
+    sys::test_vault(1);
+    sys::test_vault_answer(0);
+    app.model.vault_request(fluxos_files::model::VaultAction::Unlock);
+    frame(&mut r, &mut app, 8);
+    app.model.click("olvasói adatok 2026.xlsx", false);
+    frame(&mut r, &mut app, 4);
+    save(&r, out.join("files-vault.png"));
 }

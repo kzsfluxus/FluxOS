@@ -38,3 +38,11 @@ Az emlékeztetők (például a Naptár eseményeié) a FluxOS asztalának jobb a
 Értesítés a gép értesítési sávjában is = Auch im Benachrichtigungsbereich des Computers benachrichtigen
 Így akkor is látod az emlékeztetőt, ha a böngészőben másik lapon vagy. Az első bekapcsoláskor a böngésző engedélyt kér. = So sehen Sie Erinnerungen auch dann, wenn im Browser ein anderer Tab geöffnet ist. Beim ersten Einschalten fragt der Browser nach einer Berechtigung.
 Ha a FluxOS lapja be van zárva, nem érkezik értesítés. Az ilyenkor elmulasztott emlékeztetőket a következő indításkor összesítve látod (legfeljebb egy napra visszamenőleg). = Wenn der FluxOS-Tab geschlossen ist, kommen keine Benachrichtigungen an. In dieser Zeit verpasste Erinnerungen sehen Sie beim nächsten Start gesammelt (bis zu einem Tag zurück).
+A széf is visszakerült (ugyanazzal a jelszóval nyitható). = Der Tresor wurde ebenfalls wiederhergestellt (er öffnet sich mit demselben Passwort).
+A mentésben lévő széfet nem töltöttem vissza, mert ezen a meghajtón már van széf. = Der Tresor in der Sicherung wurde nicht wiederhergestellt, weil dieses Laufwerk schon einen hat.
+Széf = Tresor
+Titkosított széf = Verschlüsselter Tresor
+A széfet a Fájlkezelőben hozhatod létre, nyithatod ki és zárhatod be. Itt azt állíthatod be, mikor záródjon be magától. = Den Tresor legen Sie in Dateien an, öffnen und sperren ihn dort. Hier stellen Sie ein, wann er sich selbst sperrt.
+Automatikus zárás ennyi idő után, ha nem használod: = Automatisch sperren nach dieser Zeit ohne Nutzung:
+{0} perc = {0} Minuten
+A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz. = Der Tresor sperrt sich auch, wenn Sie den FluxOS-Tab schließen oder auf das Schloss in der Taskleiste klicken.

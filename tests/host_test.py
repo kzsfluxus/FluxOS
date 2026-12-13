@@ -588,7 +588,7 @@ def run_v2(page, logs):
     page.click(".dlg-btn[data-value='go']")
     res = done_line("v2k", n)
     parts = res.split(" ", 3)[3].split("|") if res else []
-    check(res is not None and res.split()[2] == "0" and len(parts) == 4, f"restored {res!r}")
+    check(res is not None and res.split()[2] == "0" and len(parts) == 5 and parts[4] == "none", f"restored {res!r}")
     folder = parts[0] if parts else ""
     check(folder in msg, f"the dialog names the new folder {folder!r}")
     check(opfs(f"files/{folder}/docs/a.txt") == "alma" and opfs("files/docs/a.txt") == "alma", "documents went into the new folder, the originals stay")
@@ -620,6 +620,161 @@ def run_v2(page, logs):
     page.wait_for_selector(".dlg-btn[data-value='go']")
     page.click(".dlg-btn[data-value='go']")
     check(done_line("v2k", n).split()[2] == "-2", "not a FluxOS backup → INVALID")
+
+    # --- the encrypted vault (Z2c): real WebCrypto, files on the drive, access rules
+    def form(values, button="go"):
+        page.wait_for_selector(".dlg-form")
+        for k, v in values.items():
+            page.fill(f".dlg-form input[name='{k}']", v)
+        page.click(f".dlg-form .dlg-btn[data-value='{button}']")
+    def form_error():
+        page.wait_for_function("() => (document.querySelector('.dlg-form .dlg-error') || {}).textContent")
+        return page.inner_text(".dlg-form .dlg-error")
+    def vreq(app, op):
+        n = done_of(app, f"v {op}")
+        return n
+    def vdone(app, n):
+        line = done_line(app, n) or ""
+        parts = line.split(" ", 3)
+        return (parts[2] if len(parts) > 2 else None, parts[3] if len(parts) > 3 else "")
+    VAULT_FILES_JS = """async () => { const out = {}; const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('FluxOS');
+      const walk = async (d, pre) => { for await (const [n, h] of d.entries()) { if (h.kind === 'directory') await walk(h, pre + n + '/');
+        else { const b = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); out[pre + n] = btoa(s); } } };
+      try { await walk(await root.getDirectoryHandle('vault'), 'vault/'); } catch {} return out; }"""
+    import base64
+    def vault_files():
+        return {k: base64.b64decode(v) for k, v in page.evaluate(VAULT_FILES_JS).items()}
+
+    n = vreq("v2m", 15)
+    check(vdone("v2m", n) == ("0", "none"), "no vault yet")
+    check(cmd("v2m", "R @vault/x.txt").split()[2] == "-1", "no vault → NOT_FOUND")
+    check(cmd("v2", "v 15", "DONE").split()[2] == "-3", "vault requests need files:manage")
+    n = vreq("v2m", 16)
+    form({"pw": "rövid", "pw2": "rövid"})
+    check(form_error() != "", "a short password is refused")
+    form({"pw": "Hosszú jelszó a széfhez", "pw2": "Hosszú jelszó a szefhez"})
+    page.wait_for_timeout(200)
+    check("match" in form_error() or "egyezik" in form_error(), "the two passwords must match")
+    PW = "Hosszú jelszó a széfhez"
+    form({"pw": PW, "pw2": PW})
+    page.wait_for_selector(".dlg-code", timeout=20000)
+    code = page.inner_text(".dlg-code")
+    check(len(code.replace("-", "")) == 24 and code.count("-") == 5, f"a recovery code is shown {code!r}")
+    check(page.is_disabled(".dlg-btn[data-value='done']"), "'Done' only after confirming the code is kept")
+    page.check(".dlg-kept")
+    page.click(".dlg-btn[data-value='done']")
+    check(vdone("v2m", n)[0] == "0", "vault created")
+    n = vreq("v2m", 15)
+    check(vdone("v2m", n) == ("0", "unlocked"), "and open")
+    check(page.is_visible("#vault-lock"), "the taskbar shows the open vault")
+    check(cmd("v2m", "W @vault/Titkok/jelszavak.txt nagyon titkos szöveg").split()[2] == "0", "write into the vault")
+    check((cmd("v2m", "R @vault/Titkok/jelszavak.txt") or "").endswith("nagyon titkos szöveg"), "read it back")
+    check("Titkok" in (cmd("v2m", "L @vault") or ""), "list the vault")
+    vf = vault_files()
+    blob = b"".join(vf.values())
+    check("vault/vault.json" in vf and "vault/index.bin" in vf, f"files on the drive {sorted(vf)}")
+    check(b"titkos" not in blob and b"Titkok" not in blob and b"jelszavak" not in blob and "titkos".encode() not in blob,
+          "no plain text on the drive: neither the content nor the names")
+    data = [k for k in vf if k.startswith("vault/data/")]
+    check(len(data) == 1 and len(vf[data[0]]) == 5 + 12 + 4096 + 16, f"one data file, padded to a 4 KiB block {[len(vf[k]) for k in data]}")
+    # Access: other apps only what the user picks.
+    check(cmd("v2", "R @vault/Titkok/jelszavak.txt").split()[2] == "-3", "an app without files:manage cannot read the vault")
+    check(cmd("v2", "L @vault").split()[2] == "-3", "nor list it")
+    check(cmd("v2", "W @vault/x.txt y").split()[2] == "-3", "nor write into it")
+    check("@vault" not in (cmd("v2", "L ") or ""), "the vault is not inside the documents")
+    n = len(logs)
+    cmd("v2", "O - 0", "REQ")
+    page.wait_for_selector(".dlg-place[data-path='@vault']")
+    page.click(".dlg-place[data-path='@vault']")
+    page.dblclick(".dlg-row[data-name='Titkok']")
+    page.dblclick(".dlg-row[data-name='jelszavak.txt']")
+    res = log_of("v2", "DONE", n)
+    check(res is not None and "@vault/Titkok/jelszavak.txt" in res, f"picked in the open dialog {res!r}")
+    check((cmd("v2", "R @vault/Titkok/jelszavak.txt") or "").endswith("nagyon titkos szöveg"), "the picked file is readable for that app")
+    check(cmd("v2", "W @vault/Titkok/jelszavak.txt új titok").split()[2] == "0", "and writable")
+    check(cmd("v2", "R @vault/Titkok/más.txt").split()[2] == "-3", "but nothing else in the vault")
+    # Closed: an app's access asks for the password; wrong, then right; or cancelled → LOCKED.
+    n = vreq("v2m", 18)
+    check(vdone("v2m", n)[0] == "0" and page.evaluate("() => window.FluxOS.state.vault === null"), "locked")
+    check(not page.is_visible("#vault-lock"), "the padlock goes from the taskbar")
+    n = done_of("v2", "R @vault/Titkok/jelszavak.txt")
+    form({"pw": "nem ez a jelszó"})
+    check(form_error() != "", "a wrong password is refused")
+    form({"pw": PW})
+    check((done_line("v2", n) or "").endswith("új titok"), "opened for the app's access, which then goes on")
+    page.evaluate("() => window.FluxOS.lockVault()")
+    n = done_of("v2", "R @vault/Titkok/jelszavak.txt")
+    page.wait_for_selector(".dlg-form")
+    page.click(".dlg-form .dlg-btn[data-value='no']")
+    check(done_line("v2", n).split()[2] == "-8", "not opened → LOCKED")
+    # The recovery code (typed loosely) sets a new password.
+    n = vreq("v2m", 17)
+    page.wait_for_selector(".dlg-form")
+    page.click(".dlg-form .dlg-btn[data-value='forgot']")
+    PW2 = "Új jelszó, mert elfelejtettem"
+    form({"code": "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", "pw": PW2, "pw2": PW2})
+    check(form_error() != "", "a wrong recovery code is refused")
+    form({"code": code.lower().replace("-", " "), "pw": PW2, "pw2": PW2})
+    check(vdone("v2m", n)[0] == "0" and (cmd("v2m", "R @vault/Titkok/jelszavak.txt") or "").endswith("új titok"), "opened with the recovery code")
+    page.click("#vault-lock")
+    check(page.evaluate("() => window.FluxOS.state.vault === null"), "clicking the taskbar padlock locks the vault")
+    n = vreq("v2m", 17)
+    form({"pw": PW2})
+    vdone("v2m", n)
+    # A new password: the old one no longer opens it.
+    PW3 = "Harmadik jelszó, végleges"
+    n = vreq("v2m", 19)
+    form({"old": PW, "pw": PW3, "pw2": PW3})
+    check(form_error() != "", "changing needs the current password")
+    form({"old": PW2, "pw": PW3, "pw2": PW3})
+    check(vdone("v2m", n)[0] == "0", "password changed")
+    page.evaluate("() => window.FluxOS.lockVault()")
+    n = vreq("v2m", 17)
+    form({"pw": PW2})
+    check(form_error() != "", "the previous password no longer opens it")
+    form({"pw": PW3})
+    check(vdone("v2m", n)[0] == "0" and (cmd("v2m", "R @vault/Titkok/jelszavak.txt") or "").endswith("új titok"), "the new one does; the files are unchanged")
+    # Damage and swaps are found, not read as wrong data.
+    cmd("v2m", "W @vault/másik.txt egy másik titok")
+    vf = vault_files()
+    idx = page.evaluate("() => window.FluxOS.state.vault.index.entries")
+    id_a, id_b = idx["Titkok/jelszavak.txt"]["id"], idx["másik.txt"]["id"]
+    page.evaluate("""async ([from, to]) => { const d = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('FluxOS')).getDirectoryHandle('vault')).getDirectoryHandle('data');
+      const b = await (await (await d.getFileHandle(from + '.bin')).getFile()).arrayBuffer();
+      const w = await (await d.getFileHandle(to + '.bin')).createWritable(); await w.write(b); await w.close(); }""", [id_a, id_b])
+    check(cmd("v2m", "R @vault/másik.txt").split()[2] == "-5", "a file swapped for another one fails (IO), not read as the other")
+    page.evaluate("""async (id) => { const d = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('FluxOS')).getDirectoryHandle('vault')).getDirectoryHandle('data');
+      const f = await d.getFileHandle(id + '.bin'); const b = new Uint8Array(await (await f.getFile()).arrayBuffer()); b[40] ^= 1;
+      const w = await f.createWritable(); await w.write(b); await w.close(); }""", id_a)
+    check(cmd("v2m", "R @vault/Titkok/jelszavak.txt").split()[2] == "-5", "one changed bit fails (IO)")
+    # Deleting in the vault is for good (no bin outside the encryption).
+    check(cmd("v2m", "T @vault/másik.txt").split()[2] == "0" and cmd("v2m", "R @vault/másik.txt").split()[2] == "-1", "deleted")
+    check(not any("másik" in x for x in (cmd("v2m", "L .lomtar") or "").split("|")), "and not in the bin")
+    check(len([k for k in vault_files() if k.startswith("vault/data/")]) == 1, "its encrypted file is gone too")
+    check(cmd("v2m", "T @vault").split()[2] == "-2", "the vault itself cannot be deleted")
+    # Backup: the vault goes in encrypted; restoring onto a drive with a vault leaves it alone.
+    n = done_of("v2k", "J")
+    page.wait_for_selector(".dlg-btn[data-value='go']")
+    page.click(".dlg-btn[data-value='go']")
+    check(done_line("v2k", n).split()[2] == "0", "backup with a vault")
+    raw = page.evaluate("""async () => { const f = await (await (await navigator.storage.getDirectory()).getFileHandle('mentes.zip')).getFile();
+      const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }""")
+    zb = base64.b64decode(raw)
+    with zipfile.ZipFile(io.BytesIO(zb)) as z:
+        vnames = [x for x in z.namelist() if x.startswith("vault/")]
+    check("vault/vault.json" in vnames and "vault/index.bin" in vnames and b"titok" not in zb and b"Titkok" not in zb,
+          f"the backup has the vault, encrypted {vnames[:4]}")
+    page.evaluate("() => { window.__openZip = 'mentes.zip'; }")
+    n = done_of("v2k", "Z")
+    page.wait_for_selector(".dlg-btn[data-value='go']")
+    page.click(".dlg-btn[data-value='go']")
+    res = done_line("v2k", n) or ""
+    check(res.split()[2] == "0" and res.endswith("|skipped"), f"restore keeps the drive's own vault {res[-40:]!r}")
+    # Closes by itself after a while without use.
+    page.evaluate("() => window.FluxOS.vaultLockAfter(1500)")
+    page.wait_for_timeout(3500)
+    check(page.evaluate("() => window.FluxOS.state.vault === null"), "locked by itself after a while without use")
+    page.evaluate("() => window.FluxOS.vaultLockAfter(null)")
 
     # --- a crash shows the app's last PANIC message
     cmd("v2m", "P", "PANIC")

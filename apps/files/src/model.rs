@@ -6,7 +6,7 @@
 
 use fluxos_egui::{t, tf, FileErrorText};
 use fluxos_egui::data;
-use fluxos_egui::files::{self, Entry, Error, Pending};
+use fluxos_egui::files::{self, Entry, Error, Pending, VaultStatus};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const TRASH: &str = ".lomtar";
@@ -19,6 +19,17 @@ pub enum Place {
     Trash,
     /// The computer's Downloads folder, attached read-only ("@downloads/…").
     Downloads,
+    /// The encrypted vault ("@vault/…"), while it is open.
+    Vault,
+}
+
+/// What a vault request was for (for the status line when it ends).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultAction {
+    Create,
+    Unlock,
+    Lock,
+    Password,
 }
 
 /// Which place a folder path is in.
@@ -27,6 +38,8 @@ pub fn place_of(dir: &str) -> Place {
         Place::Trash
     } else if files::in_downloads(dir) {
         Place::Downloads
+    } else if files::in_vault(dir) {
+        Place::Vault
     } else {
         Place::Documents
     }
@@ -97,6 +110,10 @@ pub struct Model {
     pub downloads_missing: bool,
     /// The attach request in flight.
     attaching: Option<Pending<String>>,
+    /// Whether there is a vault and whether it is open (asked at start and on FILES_CHANGED).
+    pub vault: VaultStatus,
+    vault_status: Option<Pending<VaultStatus>>,
+    vault_action: Option<(VaultAction, Pending<()>)>,
     pub busy: bool,
     pub preview: Option<Preview>,
     back: Vec<String>,
@@ -179,6 +196,9 @@ impl Model {
             status: String::new(),
             downloads_missing: false,
             attaching: None,
+            vault: VaultStatus::None,
+            vault_status: Some(files::vault_status()),
+            vault_action: None,
             busy: false,
             preview: None,
             back: Vec::new(),
@@ -207,11 +227,17 @@ impl Model {
     // --- navigation ---------------------------------------------------------
 
     pub fn refresh(&mut self) {
+        // A closed (or missing) vault is not listed: the place offers to open (or make) it.
+        if self.place == Place::Vault && self.vault != VaultStatus::Unlocked {
+            self.listing = None;
+            self.entries.clear();
+            return;
+        }
         self.listing = Some((self.dir.clone(), files::list(&self.dir)));
     }
 
     pub fn open_place(&mut self, place: Place) {
-        if self.place == place && (place != Place::Documents || self.dir.is_empty()) && place != Place::Downloads {
+        if self.place == place && (place != Place::Documents || self.dir.is_empty()) && place != Place::Downloads && place != Place::Vault {
             return;
         }
         self.back.push(self.dir.clone());
@@ -219,6 +245,7 @@ impl Model {
         self.dir = match place {
             Place::Trash => TRASH.into(),
             Place::Downloads => files::DOWNLOADS.into(),
+            Place::Vault => files::VAULT.into(),
             Place::Documents => String::new(),
         };
         self.after_navigate();
@@ -235,7 +262,7 @@ impl Model {
     }
 
     pub fn up(&mut self) {
-        if !self.dir.is_empty() && self.dir != TRASH && self.dir != files::DOWNLOADS {
+        if !self.dir.is_empty() && self.dir != TRASH && self.dir != files::DOWNLOADS && self.dir != files::VAULT {
             let p = parent(&self.dir).to_string();
             self.navigate(&p);
         }
@@ -267,6 +294,8 @@ impl Model {
         }
         let (root, rest) = if self.place == Place::Downloads {
             ((t("Letöltések").to_string(), files::DOWNLOADS.to_string()), self.dir.strip_prefix(files::DOWNLOADS).unwrap_or("").to_string())
+        } else if self.place == Place::Vault {
+            ((t("Széf").to_string(), files::VAULT.to_string()), self.dir.strip_prefix(files::VAULT).unwrap_or("").to_string())
         } else {
             ((t("Dokumentumok").to_string(), String::new()), self.dir.clone())
         };
@@ -362,6 +391,10 @@ impl Model {
         let n = self.selected.len();
         self.clipboard = Some(Clip { paths: self.selected_paths(), cut });
         self.status = tf("{0} elem a vágólapon ({1})", &[&n, &(if cut { t("kivágás") } else { t("másolás") })]);
+        if self.place == Place::Vault {
+            self.status += " — ";
+            self.status += t("a széfen kívül titkosítatlan lesz");
+        }
     }
 
     pub fn paste(&mut self) {
@@ -407,6 +440,35 @@ impl Model {
         self.refresh_after_jobs = true;
         self.selected.clear();
         self.preview = None;
+    }
+
+    /// Deletes the selected vault items for good (the UI asks first: the vault has no bin).
+    pub fn delete_selection_for_good(&mut self) {
+        if self.place != Place::Vault {
+            return;
+        }
+        for path in self.selected_paths() {
+            self.jobs.push(Job::Trash { original: path.clone(), op: files::trash(&path) });
+        }
+        self.refresh_after_jobs = true;
+        self.selected.clear();
+        self.preview = None;
+    }
+
+    // --- the vault ----------------------------------------------------------
+
+    /// Starts a vault request (the host shows its own dialogs).
+    pub fn vault_request(&mut self, action: VaultAction) {
+        if self.vault_action.is_some() {
+            return;
+        }
+        let p = match action {
+            VaultAction::Create => files::vault_create(),
+            VaultAction::Unlock => files::vault_unlock(),
+            VaultAction::Lock => files::vault_lock(),
+            VaultAction::Password => files::vault_change_password(),
+        };
+        self.vault_action = Some((action, p));
     }
 
     /// Moves selected trash items back where they came from (or to the root).
@@ -540,8 +602,50 @@ impl Model {
     /// Polls everything in flight. Returns true if something changed.
     pub fn update(&mut self) -> bool {
         let mut changed = false;
-        if files::take_changed() && self.jobs.is_empty() {
-            self.refresh();
+        if files::take_changed() {
+            // The vault may have been opened, closed (also by itself) or made elsewhere.
+            if self.vault_status.is_none() {
+                self.vault_status = Some(files::vault_status());
+            }
+            if self.jobs.is_empty() {
+                self.refresh();
+            }
+        }
+        if let Some(r) = self.vault_status.as_mut().and_then(Pending::poll) {
+            self.vault_status = None;
+            let was = self.vault;
+            self.vault = r.unwrap_or(VaultStatus::None);
+            if self.vault != was {
+                changed = true;
+                if self.place == Place::Vault {
+                    if self.vault != VaultStatus::Unlocked {
+                        // Closed: back to its root, nothing of it stays on screen.
+                        self.dir = files::VAULT.into();
+                        self.selected.clear();
+                        self.preview = None;
+                        if self.clipboard.as_ref().is_some_and(|c| c.paths.iter().any(|p| files::in_vault(p))) {
+                            self.clipboard = None;
+                        }
+                    }
+                    self.refresh();
+                }
+            }
+        }
+        if let Some((action, r)) = self.vault_action.as_mut().and_then(|(a, p)| p.poll().map(|r| (*a, r))) {
+            self.vault_action = None;
+            changed = true;
+            self.status = match (action, r) {
+                (_, Err(Error::Cancelled)) => String::new(),
+                (VaultAction::Create, Ok(())) => t("A széf elkészült, és nyitva van.").into(),
+                (VaultAction::Unlock, Ok(())) => t("A széf nyitva van.").into(),
+                (VaultAction::Lock, Ok(())) => t("A széf bezárva.").into(),
+                (VaultAction::Password, Ok(())) => t("A széf jelszava megváltozott.").into(),
+                (_, Err(e)) => tf("Széf: {0}", &[&e.text()]),
+            };
+            self.vault_status = Some(files::vault_status());
+            if action != VaultAction::Password {
+                self.open_place(Place::Vault);
+            }
         }
         if let Some(r) = self.attaching.as_mut().and_then(Pending::poll) {
             self.attaching = None;
@@ -565,6 +669,10 @@ impl Model {
             }
             if self.place == Place::Downloads {
                 self.status = t("A Letöltések mappa csak olvasható: a Dokumentumok közé húzd a fájlokat.").into();
+                continue;
+            }
+            if self.place == Place::Vault && self.vault != VaultStatus::Unlocked {
+                self.status = t("A széf zárva van: előbb nyisd ki.").into();
                 continue;
             }
             self.status = tf("Bemásolás: {0} elem…", &[&d.count]);
@@ -596,6 +704,11 @@ impl Model {
                         Err(Error::NotFound) if for_dir == files::DOWNLOADS => {
                             self.entries.clear();
                             self.downloads_missing = true;
+                        }
+                        // Closed meanwhile (or never there): the place shows what can be done.
+                        Err(Error::Locked | Error::NotFound) if files::in_vault(&for_dir) => {
+                            self.entries.clear();
+                            self.vault_status = Some(files::vault_status());
                         }
                         Err(e) => {
                             self.entries.clear();
@@ -637,6 +750,8 @@ impl Model {
                     Err(e) => self.status = format!("{what}: {}", e.text()),
                 },
                 (Job::Trash { original, .. }, Done::Trash(r)) => match r {
+                    // In the vault: deleted for good, nothing to remember.
+                    Ok(_) if files::in_vault(&original) => self.status = tf("Véglegesen törölve: {0}", &[&base_name(&original)]),
                     Ok(dest) => {
                         self.status = tf("Lomtárba: {0}", &[&base_name(&original)]);
                         self.trash_index.insert(dest, original);
@@ -678,7 +793,7 @@ impl Model {
             self.refresh_after_jobs = false;
             self.refresh();
         }
-        self.busy = has_file_jobs || self.listing.is_some() || self.attaching.is_some();
+        self.busy = has_file_jobs || self.listing.is_some() || self.attaching.is_some() || self.vault_action.is_some();
         changed
     }
 

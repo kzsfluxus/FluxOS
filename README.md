@@ -7,7 +7,7 @@ mappa: minden bemásolt app egy Rustból fordított `.wasm` fájl, saját
 ablakkal és saját adatmappával. A böngésző a futtatókörnyezet, telepíteni
 semmit nem kell.
 
-Appok: **Jegyzet** (szövegszerkesztő), **Naptár** (emlékeztetők bezárt Naptárral is), **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben, a gép Letöltések mappája csak olvasásra), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Keresés** (fájlnevek és a dokumentumok szövege, ékezetfüggetlenül), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; értesítések; biztonsági mentés zip-be és visszaállítás; névjegy).
+Appok: **Jegyzet** (szövegszerkesztő), **Naptár** (emlékeztetők bezárt Naptárral is), **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben, a gép Letöltések mappája csak olvasásra, titkosított széf), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Keresés** (fájlnevek és a dokumentumok szövege, ékezetfüggetlenül), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; értesítések; a széf automatikus zárása; biztonsági mentés zip-be és visszaállítás; névjegy).
 Az architektúrát és az ABI-t az [ARCHITECTURE.md](ARCHITECTURE.md) írja le.
 
 Felhasználói kézikönyv négy nyelven a `handbook/` mappában: magyar, angol, német és francia PDF.

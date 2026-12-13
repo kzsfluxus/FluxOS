@@ -31,6 +31,8 @@
     settings: {},      // system/settings.json (language, zoom…)
     apps: [],          // { manifest, dir, iconUrl?, error? }
     alarms: {},        // system/alarms.json: app id → alarm id → { at, title, body }
+    vault: null,       // the open vault (FluxVault.Vault) or null
+    vaultExists: false,
     windows: [],       // Win[]
     focused: null,
     z: 10,
@@ -1072,21 +1074,22 @@
     later(async () => {
       try {
         if (!paths.every((p) => canRead(win, p))) throw new FsError(ST.DENIED);
+        // From any place: files/, the Downloads folder or the open vault (decrypted: the user asked).
+        if (paths.some(isVault) && state.vaultExists && !state.vault) await unlockVault(win, true);
         const first = paths[0];
-        const st = await state.fs.stat(full(first));
+        const [fs0, fp0] = vol(first);
+        const st = await fs0.stat(fp0);
         if (paths.length === 1 && st.kind === 'file') {
-          download(baseName(first), new Blob([await state.fs.readFile(full(first))]));
+          download(baseName(first), new Blob([await fs0.readFile(fp0)]));
           return;
         }
         const entries = [];
-        for (const p of paths) {
-          const kind = (await state.fs.stat(full(p))).kind;
-          if (kind === 'file') {
-            entries.push([baseName(p), await state.fs.readFile(full(p))]);
-          } else {
-            for (const [rel, bytes] of await state.fs.readTree(full(p))) entries.push([`${baseName(p)}/${rel}`, bytes]);
-          }
-        }
+        const walk = async (p, rel) => {
+          const [fs, fp] = vol(p);
+          if ((await fs.stat(fp)).kind === 'file') { entries.push([rel, await fs.readFile(fp)]); return; }
+          for (const e of await fs.entries(fp)) await walk(`${p}/${e.name}`, `${rel}/${e.name}`);
+        };
+        for (const p of paths) await walk(p, baseName(p));
         const name = paths.length === 1 ? `${baseName(first)}.zip` : `FluxOS-${new Date().toISOString().slice(0, 10)}.zip`;
         download(name, await makeZip(entries));
       } catch (err) {
@@ -1252,9 +1255,10 @@
   // ---------------------------------------------------------------------------
   // ABI v2: shared documents (files/), permissions, dialogs, open-with
   // ---------------------------------------------------------------------------
-  const ST = { OK: 0, NOT_FOUND: -1, INVALID: -2, DENIED: -3, EXISTS: -4, IO: -5, CANCELLED: -6, READ_ONLY: -7 };
+  const ST = { OK: 0, NOT_FOUND: -1, INVALID: -2, DENIED: -3, EXISTS: -4, IO: -5, CANCELLED: -6, READ_ONLY: -7, LOCKED: -8 };
   const OP = { READ: 1, WRITE: 2, LIST: 3, STAT: 4, MKDIR: 5, MOVE: 6, COPY: 7, TRASH: 8, EMPTY_TRASH: 9, IMPORT: 10,
-    ATTACH_DOWNLOADS: 11, DETACH_DOWNLOADS: 12, BACKUP: 13, RESTORE: 14 };
+    ATTACH_DOWNLOADS: 11, DETACH_DOWNLOADS: 12, BACKUP: 13, RESTORE: 14,
+    VAULT_STATUS: 15, VAULT_CREATE: 16, VAULT_UNLOCK: 17, VAULT_LOCK: 18, VAULT_PASSWORD: 19 };
   const LEVELS = ['files:read', 'files:write', 'files:manage']; // index + 1 = level
   const PERM_SETTINGS = 'system:settings';
   const PERM_EXPORT = 'files:export';
@@ -1365,6 +1369,7 @@
     if (key === 'lang') return ['hu', 'en', 'de', 'fr'].includes(value);
     if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
     if (key === 'notify_system') return typeof value === 'boolean';
+    if (key === 'vault_lock_minutes') return [5, 10, 30].includes(value);
     return false;
   }
 
@@ -1402,8 +1407,18 @@
   /** The computer's Downloads folder, attached read-only (Z1b): "@downloads/…" paths. */
   const DOWNLOADS = '@downloads';
   const isDownloads = (p) => p === DOWNLOADS || p.startsWith(DOWNLOADS + '/');
-  /** [backend, path in it] for a shared path: files/ on the drive, or the attached Downloads folder. */
+  /** The encrypted vault (Z2c): "@vault/…" paths; see vault.js. */
+  const VAULT = '@vault';
+  const isVault = (p) => p === VAULT || p.startsWith(VAULT + '/');
+  /** Names at the root that are places, not folders in files/. */
+  const isPlace = (p) => isDownloads(p) || isVault(p);
+  /** [backend, path in it] for a shared path: files/ on the drive, the attached Downloads folder, or the open vault. */
   function vol(p) {
+    if (isVault(p)) {
+      if (!state.vaultExists) throw new FsError(ST.NOT_FOUND);
+      if (!state.vault) throw new FsError(ST.LOCKED);
+      return [state.vault, p === VAULT ? '' : p.slice(VAULT.length + 1)];
+    }
     if (!isDownloads(p)) return [state.fs, full(p)];
     if (!state.downloads) throw new FsError(ST.NOT_FOUND);
     return [state.downloads, p.slice(DOWNLOADS.length + 1)];
@@ -1411,10 +1426,13 @@
   const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
   const extOf = (p) => { const n = baseName(p); const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
 
+  // The vault: apps that manage files see all of it; the others only the files the user picked for them.
   function canRead(win, p) {
+    if (isVault(p)) return win.level >= 3 || win.fileGrants.has(p);
     return (win.level >= 1 && (!inTrash(p) || win.level >= 3)) || win.fileGrants.has(p);
   }
   function canWrite(win, p) {
+    if (isVault(p)) return win.level >= 3 || win.fileGrants.has(p);
     return (win.level >= 2 && (!inTrash(p) || win.level >= 3)) || win.fileGrants.has(p);
   }
 
@@ -1424,6 +1442,9 @@
 
   function statusOf(err) {
     if (err instanceof FsError) return err.status;
+    if (err && err.name === 'VaultError') {
+      return { locked: ST.LOCKED, 'too-big': ST.INVALID, wrong: ST.DENIED, exists: ST.EXISTS }[err.kind] ?? ST.IO;
+    }
     switch (err && err.name) {
       case 'NotFoundError': return ST.NOT_FOUND;
       case 'TypeMismatchError': return ST.NOT_FOUND;
@@ -1437,15 +1458,16 @@
     try { const [fs, fp] = vol(p); await fs.stat(fp); return true; } catch { return false; }
   }
 
-  /** Copies into files/; the source may be in the attached Downloads folder. */
+  /** Copies a file or folder between any of the places (files/, Downloads, vault). */
   async function copyTree(from, to) {
     const [fs, fp] = vol(from);
+    const [tfs, tp] = vol(to);
     const st = await fs.stat(fp);
     if (st.kind === 'file') {
-      await state.fs.writeFile(full(to), await fs.readFile(fp));
+      await tfs.writeFile(tp, await fs.readFile(fp));
       return;
     }
-    await state.fs.mkdir(full(to));
+    await tfs.mkdir(tp);
     for (const e of await fs.entries(fp)) await copyTree(`${from}/${e.name}`, `${to}/${e.name}`);
   }
 
@@ -1484,6 +1506,7 @@
     if (op === OP.DETACH_DOWNLOADS) return detachDownloads(win);
     if (op === OP.BACKUP) return createBackup(win);
     if (op === OP.RESTORE) return restoreBackup(win);
+    if (op >= OP.VAULT_STATUS && op <= OP.VAULT_PASSWORD) return vaultOp(win, op);
     const a = sharedPath(rawA, op === OP.LIST);
     if (a === null) throw new FsError(ST.INVALID);
     const mutating = [OP.WRITE, OP.MKDIR, OP.MOVE, OP.COPY, OP.TRASH].includes(op);
@@ -1497,11 +1520,11 @@
     switch (op) {
       case OP.READ: need(canRead(win, a)); break;
       case OP.STAT: need(canRead(win, a)); break;
-      case OP.LIST: need(win.level >= 1 && (!inTrash(a) || win.level >= 3)); break;
+      case OP.LIST: need(win.level >= 1 && (!inTrash(a) || win.level >= 3) && (!isVault(a) || win.level >= 3)); break;
       case OP.WRITE: need(canWrite(win, a)); break;
-      case OP.MKDIR: need(win.level >= 2 && !inTrash(a)); break;
+      case OP.MKDIR: need(win.level >= 2 && !inTrash(a) && (!isVault(a) || win.level >= 3)); break;
       case OP.MOVE:
-      case OP.COPY: need(win.level >= 2 && ((!inTrash(a) && !inTrash(to)) || win.level >= 3)); break;
+      case OP.COPY: need(win.level >= 2 && ((!inTrash(a) && !inTrash(to)) || win.level >= 3) && ((!isVault(a) && !isVault(to)) || win.level >= 3)); break;
       case OP.TRASH: need(win.level >= 3 && !inTrash(a)); break;
       default: throw new FsError(ST.INVALID);
     }
@@ -1509,6 +1532,10 @@
     // The Downloads folder is read-only: things can be copied out of it, nothing else.
     if (mutating && ((op !== OP.COPY && isDownloads(a)) || (to !== null && isDownloads(to)))) throw new FsError(ST.READ_ONLY);
     if (op === OP.COPY && a === DOWNLOADS) throw new FsError(ST.INVALID);
+    if ((a === VAULT && op !== OP.LIST && op !== OP.STAT) || to === VAULT) throw new FsError(ST.INVALID);
+    // A closed vault: the user may open it now (the app waits); otherwise LOCKED.
+    if ((isVault(a) || (to !== null && isVault(to))) && state.vaultExists && !state.vault) await unlockVault(win, true);
+    if (isVault(a) || (to !== null && isVault(to))) vaultTouched();
 
     let out = new Uint8Array();
     switch (op) {
@@ -1536,14 +1563,18 @@
         out = enc.encode(listing(entries));
         break;
       }
-      case OP.WRITE:
-        if (await exists(a) && (await state.fs.stat(full(a))).kind === 'directory') throw new FsError(ST.EXISTS);
-        await state.fs.writeFile(full(a), b);
+      case OP.WRITE: {
+        const [fs, fp] = vol(a);
+        if (await exists(a) && (await fs.stat(fp)).kind === 'directory') throw new FsError(ST.EXISTS);
+        await fs.writeFile(fp, b);
         break;
-      case OP.MKDIR:
+      }
+      case OP.MKDIR: {
         if (await exists(a)) throw new FsError(ST.EXISTS);
-        await state.fs.mkdir(full(a));
+        const [fs, fp] = vol(a);
+        await fs.mkdir(fp);
         break;
+      }
       case OP.MOVE:
       case OP.COPY:
         if (!(await exists(a))) throw new FsError(ST.NOT_FOUND);
@@ -1551,12 +1582,19 @@
         if (to === a || to.startsWith(a + '/')) throw new FsError(ST.INVALID);
         await copyTree(a, to);
         if (op === OP.MOVE) {
-          await state.fs.remove(full(a));
+          const [fs, fp] = vol(a);
+          await fs.remove(fp);
           if (win.fileGrants.delete(a)) { win.fileGrants.add(to); syncGrants(win); }
         }
         break;
       case OP.TRASH: {
         if (!(await exists(a))) throw new FsError(ST.NOT_FOUND);
+        if (isVault(a)) {
+          // The vault has no bin (a copy there would not be encrypted): removed for good.
+          await state.vault.remove(a.slice(VAULT.length + 1));
+          win.fileGrants.delete(a);
+          break;
+        }
         const dest = `${TRASH_DIR}/${Date.now()}-${baseName(a)}`;
         await copyTree(a, dest);
         await state.fs.remove(full(a));
@@ -1628,6 +1666,238 @@
     }
   }
 
+  // --- The encrypted vault (Z2c): create, open, close, change the password ----
+  // The password is only ever typed into the host's own dialogs; apps never see it.
+  const VAULT_MIN_PASSWORD = 10;
+  const VAULT_LOCK_MINUTES = [5, 10, 30];
+  let vaultTimer = null;
+  let vaultLastUse = 0;
+  let vaultFailures = 0;
+  let vaultLockMs = null; // tests may shorten the auto-lock
+
+  function vaultLockAfterMs() {
+    if (vaultLockMs !== null) return vaultLockMs;
+    const m = state.settings.vault_lock_minutes;
+    return (VAULT_LOCK_MINUTES.includes(m) ? m : 10) * 60000;
+  }
+
+  /** Any use of the vault, or input in FluxOS, keeps it open a while longer. */
+  function vaultTouched() {
+    vaultLastUse = Date.now();
+  }
+
+  function lockVault() {
+    if (state.vault) state.vault.lock();
+    const was = !!state.vault;
+    state.vault = null;
+    clearInterval(vaultTimer);
+    vaultTimer = null;
+    $('vault-lock').hidden = true;
+    // Files picked from the vault stay granted, but cannot be read until it is opened again.
+    if (was) notifyFilesChanged();
+    return was;
+  }
+
+  function useVault(v) {
+    state.vault = v;
+    $('vault-lock').hidden = false;
+    state.vaultExists = true;
+    vaultFailures = 0;
+    vaultTouched();
+    clearInterval(vaultTimer);
+    vaultTimer = setInterval(() => {
+      if (state.vault && Date.now() - vaultLastUse >= vaultLockAfterMs()) lockVault();
+    }, 1000);
+    notifyFilesChanged();
+  }
+
+  $('vault-lock').addEventListener('click', () => lockVault());
+  for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { if (state.vault) vaultTouched(); }, true);
+
+  /** The problem with a new password, or null. */
+  function passwordProblem(pw, again) {
+    if ([...pw].length < VAULT_MIN_PASSWORD) return T('A jelszó legalább {0} karakter legyen.', VAULT_MIN_PASSWORD);
+    if (pw !== again) return T('A két jelszó nem egyezik.');
+    return null;
+  }
+
+  /** After 5 wrong tries, waits longer and longer (2, 4, 8 … at most 60 seconds). */
+  async function vaultBackoff() {
+    if (vaultFailures < 5) return;
+    await new Promise((r) => setTimeout(r, Math.min(60000, 1000 * 2 ** (vaultFailures - 4))));
+  }
+
+  /**
+   * Asks for the password (or the recovery code). `onAccess`: an app is reading or
+   * writing a vault file. Throws LOCKED if the user does not open it.
+   */
+  async function unlockVault(win, onAccess = false) {
+    if (state.vault) return;
+    if (!state.vaultExists) throw new FsError(ST.NOT_FOUND);
+    const who = appName(win.app.manifest);
+    for (;;) {
+      const r = await window.FluxDialogs.form({
+        title: T('Széf'),
+        message: onAccess ? T('A(z) „{0}” app a széfben lévő fájlt szeretné használni. Add meg a széf jelszavát.', who)
+          : T('Add meg a széf jelszavát.'),
+        fields: [{ name: 'pw', label: T('Jelszó'), type: 'password', autocomplete: 'current-password' }],
+        buttons: [
+          { label: T('Mégse'), value: 'no' },
+          { label: T('Elfelejtett jelszó…'), value: 'forgot' },
+          { label: T('Kinyitás'), value: 'go', primary: true, check: true, busyText: T('Ellenőrzés…') },
+        ],
+        cancelValue: 'no',
+        validate: async (_v, vals) => {
+          await vaultBackoff();
+          try {
+            useVault(await window.FluxVault.Vault.unlock(state.fs, vals.pw));
+            return null;
+          } catch (e) {
+            if (e.name === 'VaultError' && e.kind === 'wrong') {
+              vaultFailures += 1;
+              return vaultFailures >= 5 ? T('Hibás jelszó. Túl sok próbálkozás: a következő előtt várni kell.') : T('Hibás jelszó.');
+            }
+            return T('A széf nem olvasható: sérült vagy megváltozott.');
+          }
+        },
+      });
+      if (r.value === 'go') return;
+      if (r.value === 'forgot') {
+        if (await recoverVault()) return;
+        continue;
+      }
+      throw new FsError(onAccess ? ST.LOCKED : ST.CANCELLED);
+    }
+  }
+
+  /** The recovery code opens the vault and sets a new password; false if the user goes back. */
+  async function recoverVault() {
+    const r = await window.FluxDialogs.form({
+      title: T('Elfelejtett jelszó'),
+      message: T('Add meg a széf létrehozásakor kapott helyreállítási kódot, és válassz új jelszót.'),
+      fields: [
+        { name: 'code', label: T('Helyreállítási kód') },
+        { name: 'pw', label: T('Új jelszó'), type: 'password', strength: true, autocomplete: 'new-password' },
+        { name: 'pw2', label: T('Új jelszó még egyszer'), type: 'password', autocomplete: 'new-password' },
+      ],
+      buttons: [
+        { label: T('Vissza'), value: 'back' },
+        { label: T('Kinyitás'), value: 'go', primary: true, check: true, busyText: T('Ellenőrzés…') },
+      ],
+      cancelValue: 'back',
+      validate: async (_v, vals) => {
+        const problem = passwordProblem(vals.pw, vals.pw2);
+        if (problem) return problem;
+        if (!window.FluxVault.codeBytes(vals.code)) return T('Ez nem helyreállítási kód (24 karakter, például ABCD-EFGH-…).');
+        await vaultBackoff();
+        try {
+          useVault(await window.FluxVault.Vault.recover(state.fs, vals.code, vals.pw));
+          return null;
+        } catch (e) {
+          if (e.name === 'VaultError' && e.kind === 'wrong') {
+            vaultFailures += 1;
+            return T('Ez a kód nem nyitja ezt a széfet.');
+          }
+          return T('A széf nem olvasható: sérült vagy megváltozott.');
+        }
+      },
+    });
+    return r.value === 'go';
+  }
+
+  async function createVault(win) {
+    if (state.vaultExists) throw new FsError(ST.EXISTS);
+    if (!state.fs.writable) throw new FsError(ST.READ_ONLY);
+    let made = null;
+    const r = await window.FluxDialogs.form({
+      title: T('Széf létrehozása'),
+      message: T('A széfben lévő fájlokat (a nevüket is) titkosítva tárolja a FluxOS; csak a jelszóval vagy a helyreállítási kóddal lehet kinyitni. Ha mindkettő elvész, a tartalma végleg elvész.'),
+      fields: [
+        { name: 'pw', label: T('Jelszó (legalább {0} karakter; jól megjegyezhető mondat a legjobb)', VAULT_MIN_PASSWORD), type: 'password', strength: true, autocomplete: 'new-password' },
+        { name: 'pw2', label: T('Jelszó még egyszer'), type: 'password', autocomplete: 'new-password' },
+      ],
+      buttons: [
+        { label: T('Mégse'), value: 'no' },
+        { label: T('Létrehozás'), value: 'go', primary: true, check: true, busyText: T('Létrehozás…') },
+      ],
+      cancelValue: 'no',
+      validate: async (_v, vals) => {
+        const problem = passwordProblem(vals.pw, vals.pw2);
+        if (problem) return problem;
+        made = await window.FluxVault.Vault.create(state.fs, vals.pw);
+        return null;
+      },
+    });
+    if (r.value !== 'go' || !made) throw new FsError(ST.CANCELLED);
+    useVault(made.vault);
+    await window.FluxDialogs.showCode({
+      title: T('Helyreállítási kód'),
+      message: T('Ha elfelejted a jelszót, ezzel a kóddal nyithatod ki a széfet. Írd le vagy nyomtasd ki, és tartsd a pendrive-tól külön helyen. A FluxOS többé nem mutatja meg.'),
+      code: made.code,
+      printLabel: T('Nyomtatás…'),
+      checkLabel: T('Leírtam vagy kinyomtattam a kódot'),
+      doneLabel: T('Kész'),
+      printTitle: T('FluxOS széf – helyreállítási kód'),
+    });
+    return new Uint8Array();
+  }
+
+  async function changeVaultPassword(win) {
+    if (!state.vaultExists) throw new FsError(ST.NOT_FOUND);
+    if (!state.fs.writable) throw new FsError(ST.READ_ONLY);
+    const r = await window.FluxDialogs.form({
+      title: T('A széf jelszavának módosítása'),
+      message: T('A fájlokat nem kell újra titkosítani, csak a kulcsukat zárja az új jelszó. A helyreállítási kód ugyanaz marad.'),
+      fields: [
+        { name: 'old', label: T('Jelenlegi jelszó'), type: 'password', autocomplete: 'current-password' },
+        { name: 'pw', label: T('Új jelszó'), type: 'password', strength: true, autocomplete: 'new-password' },
+        { name: 'pw2', label: T('Új jelszó még egyszer'), type: 'password', autocomplete: 'new-password' },
+      ],
+      buttons: [
+        { label: T('Mégse'), value: 'no' },
+        { label: T('Módosítás'), value: 'go', primary: true, check: true, busyText: T('Ellenőrzés…') },
+      ],
+      cancelValue: 'no',
+      validate: async (_v, vals) => {
+        const problem = passwordProblem(vals.pw, vals.pw2);
+        if (problem) return problem;
+        await vaultBackoff();
+        try {
+          const v = state.vault || await window.FluxVault.Vault.unlock(state.fs, vals.old);
+          await v.changePassword(vals.old, vals.pw);
+          if (!state.vault) useVault(v);
+          return null;
+        } catch (e) {
+          if (e.name === 'VaultError' && e.kind === 'wrong') {
+            vaultFailures += 1;
+            return T('Hibás jelszó.');
+          }
+          return T('A széf nem olvasható: sérült vagy megváltozott.');
+        }
+      },
+    });
+    if (r.value !== 'go') throw new FsError(ST.CANCELLED);
+    return new Uint8Array();
+  }
+
+  /** VAULT_* requests: only for apps that manage files (the Files app). */
+  async function vaultOp(win, op) {
+    if (win.level < 3) throw new FsError(ST.DENIED);
+    switch (op) {
+      case OP.VAULT_STATUS:
+        return enc.encode(!state.vaultExists ? 'none' : state.vault ? 'unlocked' : 'locked');
+      case OP.VAULT_CREATE: return createVault(win);
+      case OP.VAULT_UNLOCK:
+        await unlockVault(win, false);
+        return new Uint8Array();
+      case OP.VAULT_LOCK:
+        lockVault();
+        return new Uint8Array();
+      case OP.VAULT_PASSWORD: return changeVaultPassword(win);
+      default: throw new FsError(ST.INVALID);
+    }
+  }
+
   // --- Backup and restore (system:backup, Z1c) --------------------------------
   const BACKUP_INFO = 'FluxOS-backup.txt';
 
@@ -1684,7 +1954,8 @@
 date: ${new Date().toISOString()}
 folder: ${state.fs.name || ''}
 `));
-      const paths = [...await driveFiles('files', TRASH_DIR), ...await driveFiles('data')];
+      // The vault goes in as it is on the drive: encrypted.
+      const paths = [...await driveFiles('files', TRASH_DIR), ...await driveFiles('data'), ...await driveFiles('vault')];
       for (const p of paths) {
         const b = await state.fs.readFile(p);
         await z.add(p, b);
@@ -1792,7 +2063,8 @@ folder: ${state.fs.name || ''}
     const ok = (p) => p.split('/').every((x) => x !== '' && x !== '.' && x !== '..') && !p.includes('\\');
     const docs = entries.filter((e) => e.name.startsWith('files/') && ok(e.name));
     const data = entries.filter((e) => /^data\/[a-z0-9][a-z0-9_-]*\//.test(e.name) && ok(e.name));
-    if (!docs.length && !data.length) {
+    const vaultFiles = entries.filter((e) => e.name.startsWith('vault/') && ok(e.name));
+    if (!docs.length && !data.length && !vaultFiles.length) {
       toast(win, T('A visszaállítás nem sikerült'), T('Ez nem FluxOS-mentés: nincs benne files/ vagy data/ mappa.'));
       throw new FsError(ST.INVALID);
     }
@@ -1816,16 +2088,30 @@ folder: ${state.fs.name || ''}
       }
       restored.push(app);
     }
+    // The vault only onto a drive that has none (there is one vault per drive).
+    let vaultResult = 'none';
+    if (vaultFiles.length) {
+      if (state.vaultExists) vaultResult = 'skipped';
+      else {
+        for (const e of vaultFiles) {
+          const b = await zipEntryBytes(file, e);
+          if (b) await state.fs.writeFile(e.name, b);
+        }
+        state.vaultExists = await window.FluxVault.Vault.exists(state.fs);
+        vaultResult = state.vaultExists ? 'restored' : 'none';
+      }
+    }
     notifyFilesChanged();
-    return enc.encode(`${folder}\n${files}\n${restored.join(',')}\n${skipped.join(',')}`);
+    return enc.encode(`${folder}\n${files}\n${restored.join(',')}\n${skipped.join(',')}\n${vaultResult}`);
   }
 
   /** Writes a drop into a files/ folder; taken names get " (2)", " (3)"… */
   async function importDrop(win, rawDir, b) {
     const dir = sharedPath(rawDir, true);
     if (dir === null) throw new FsError(ST.INVALID);
-    if (!(win.level >= 2 && !inTrash(dir))) throw new FsError(ST.DENIED);
-    if (!state.fs.writable) throw new FsError(ST.READ_ONLY);
+    if (!(win.level >= 2 && !inTrash(dir) && (!isVault(dir) || win.level >= 3))) throw new FsError(ST.DENIED);
+    if (!state.fs.writable || isDownloads(dir)) throw new FsError(ST.READ_ONLY);
+    if (isVault(dir) && state.vaultExists && !state.vault) await unlockVault(win, true);
     const id = Number(dec.decode(b));
     const items = win.drops.get(id);
     if (!items) throw new FsError(ST.NOT_FOUND);
@@ -1842,16 +2128,17 @@ folder: ${state.fs.name || ''}
         const dot = top.lastIndexOf('.');
         const [stem, ext] = dot > 0 ? [top.slice(0, dot), top.slice(dot)] : [top, ''];
         let cand = join(top);
-        // "@downloads" at the root is the Downloads folder's name: a dropped folder called so gets "(2)".
-        for (let k = 2; isDownloads(cand) || await exists(cand); k++) cand = join(`${stem} (${k})${ext}`);
+        // "@downloads" and "@vault" at the root are places: a dropped folder called so gets "(2)".
+        for (let k = 2; (!dir && isPlace(cand)) || await exists(cand); k++) cand = join(`${stem} (${k})${ext}`);
         renamed.set(top, cand);
         written.push(cand);
       }
       const target = renamed.get(top) + rest;
+      const [fs, fp] = vol(target); // files/ or the open vault (encrypted there)
       if (it.dir) {
-        if (!(await exists(target))) await state.fs.mkdir(full(target));
+        if (!(await exists(target))) await fs.mkdir(fp);
       } else {
-        await state.fs.writeFile(full(target), it.bytes);
+        await fs.writeFile(fp, it.bytes);
       }
     }
     notifyFilesChanged();
@@ -1890,7 +2177,7 @@ folder: ${state.fs.name || ''}
 
   /** Lists a folder for the host's own file dialogs (trash hidden). */
   async function dialogList(dir) {
-    if (isDownloads(dir)) {
+    if (isPlace(dir)) {
       const [fs, fp] = vol(dir);
       return fs.entries(fp);
     }
@@ -1908,10 +2195,13 @@ folder: ${state.fs.name || ''}
       exists,
       // Places to pick from: the Downloads folder too when attached (only for opening: it is read-only).
       roots: [{ label: T('Dokumentumok'), path: '' },
-        ...(state.downloads && extra.mode === 'open' ? [{ label: T('Letöltések'), path: DOWNLOADS }] : [])],
+        ...(state.downloads && extra.mode === 'open' ? [{ label: T('Letöltések'), path: DOWNLOADS }] : []),
+        // The open vault: what the user picks there becomes accessible to the app (only that).
+        ...(state.vault ? [{ label: T('Széf'), path: VAULT }] : [])],
       mkdir: async (p) => {
-        if (!state.fs.writable || isDownloads(p)) throw new Error(T('csak olvasható mód'));
-        await state.fs.mkdir(full(p));
+        if (!state.fs.writable || isDownloads(p) || p === VAULT) throw new Error(T('csak olvasható mód'));
+        const [fs, fp] = vol(p);
+        await fs.mkdir(fp);
         notifyFilesChanged();
       },
       ...extra,
@@ -2089,6 +2379,8 @@ folder: ${state.fs.name || ''}
   async function mount(fs) {
     state.fs = fs;
     await restoreDownloads();
+    lockVault();
+    state.vaultExists = await window.FluxVault.Vault.exists(state.fs);
     $('mount').hidden = true;
     document.title = `FluxOS — ${fs.name}`;
     updateSync();
@@ -2151,6 +2443,8 @@ folder: ${state.fs.name || ''}
 
   // Exposed for debugging and automated tests.
   window.FluxOS = {
+    vaultLockAfter: (ms) => { vaultLockMs = ms; },
+    lockVault: () => lockVault(),
     state, mountHandle,
     launch: (id, opts) => launch(state.apps.find((a) => a.manifest.id === id), opts),
     /** Starts a runtime with no app and reports how it runs ('worker' or 'thread'). */

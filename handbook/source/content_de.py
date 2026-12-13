@@ -9,7 +9,7 @@ META = {
     "title": "FluxOS-Handbuch",
     "subtitle": "Benutzerhandbuch",
     "tagline": "Ein Betriebssystem für die Hosentasche, das aus einem Ordner im Browser läuft",
-    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung",
+    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor",
     "footer": "FluxOS — Benutzerhandbuch",
     "contents": "Inhalt",
     "figure": "Abbildung {n}: {text}",
@@ -47,6 +47,7 @@ DOC = [
         ("apps/", "Die Apps. Eine neue App installieren Sie, indem Sie ihren Ordner hierher kopieren."),
         ("system/", "Systemdateien: Schriftarten, Ihre Einstellungen (Sprache, Größe der Oberfläche) und die erteilten "
                     "Berechtigungen."),
+        ('vault/', 'Der verschlüsselte <b>Tresor</b> (falls Sie einen angelegt haben): Seine Dateien und ihre Namen sind verschlüsselt und ohne das Passwort nicht lesbar.'),
         ("index.html", "Damit wird FluxOS gestartet."),
     ]),
     ("note", "Für eine Sicherungskopie genügt es, den gesamten FluxOS-Ordner zu kopieren oder die Seite <b>Sicherung</b> der "
@@ -158,6 +159,19 @@ DOC = [
         ("Strg+C / Strg+X / Strg+V", "Kopieren / Ausschneiden / Einfügen"),
         ("Strg+A", "Alles auswählen"),
     ]),
+
+    ("h3", 'Der Tresor'),
+    ("p", 'Am Ort <b>Tresor</b> können Sie vertrauliche Dateien verschlüsselt aufbewahren: sowohl ihren Inhalt als auch ihre Namen. Geht der USB-Stick verloren, ist der Tresor ohne das Passwort nicht lesbar. Legen Sie ihn zuerst mit <b>Tresor anlegen…</b> an: FluxOS fragt zweimal nach dem Passwort (mindestens 10 Zeichen; am besten ein Satz, den Sie sich gut merken können) und zeigt dann einen <b>Wiederherstellungscode</b> an. Schreiben Sie ihn auf oder drucken Sie ihn aus, und bewahren Sie ihn getrennt vom USB-Stick auf.'),
+    ("shot", "app:files-vault.png", 'Der geöffnete Tresor in Dateien'),
+    ("bullets", [
+        '<b>Öffnen…</b>: Sie geben das Passwort im eigenen Fenster von FluxOS ein; Apps bekommen es nie zu sehen. Mit <b>Passwort vergessen…</b> öffnen Sie den Tresor mit dem Wiederherstellungscode und legen ein neues Passwort fest.',
+        'Im geöffneten Tresor arbeiten Sie wie in den Dokumenten: Ordner, Umbenennen, Hinein- und Herauskopieren, Dateien vom Computer hineinziehen. Was Sie aus dem Tresor in die Dokumente kopieren, ist dort nicht mehr verschlüsselt.',
+        '<b>Löschen…</b> ist im Tresor endgültig (nach einer Rückfrage): Der Tresor hat keinen Papierkorb, weil eine Kopie dort nicht verschlüsselt wäre.',
+        'Andere Apps erreichen nur die Tresordatei, die Sie aus Dateien öffnen oder im Öffnen- bzw. Speichern-Dialog am Ort <b>Tresor</b> auswählen. Will eine App eine Datei im gesperrten Tresor verwenden, fragt FluxOS nach dem Passwort.',
+        'Der Tresor wird gesperrt mit <b>Sperren</b>, über das Schloss in der Taskleiste, beim Schließen des FluxOS-Tabs und von selbst nach einer Weile ohne Nutzung (5, 10 oder 30 Minuten, auf der Seite <b>Tresor</b> der Einstellungen).',
+        'Die Suche durchsucht den Tresor nicht.',
+    ]),
+    ("note", 'Der Tresor schützt seinen Inhalt vor jedem, der den USB-Stick findet oder kopiert. Er schützt nicht vor Schadsoftware, die auf dem Computer läuft, solange der Tresor geöffnet ist; lassen Sie ihn auf fremden Computern daher nur so lange offen wie nötig. Gehen Passwort und Wiederherstellungscode verloren, ist der Inhalt des Tresors endgültig verloren.'),
 
     ("app", 'Suche', 'Alle Dokumente durchsuchen, in ihren Namen und in ihrem Text. Lässt sich auch über das Suchfeld in Dateien starten.'),
     ("shot", "app:search.png", 'Suche: Treffer mit hervorgehobenem Text; Treffer im Namen zuerst'),
@@ -301,13 +315,14 @@ DOC = [
         ("Strg+Z / Strg+Y", "Rückgängig / Wiederholen"),
     ]),
 
-    ("app", "Einstellungen", "Die Sprache von FluxOS, die Größe der Oberfläche, Benachrichtigungen, die Sicherung und Informationen zu FluxOS."),
+    ("app", "Einstellungen", "Die Sprache von FluxOS, die Größe der Oberfläche, Benachrichtigungen, der Tresor, die Sicherung und Informationen zu FluxOS."),
     ("shot", "app:settings.png", "Einstellungen: die Sprache der Oberfläche", {"width": 10.5}),
     ("bullets", [
         "<b>Sprache:</b> Ungarisch, Englisch (britisch), Deutsch oder Französisch. Die Änderung gilt sofort, auch in bereits "
         "geöffneten Apps.",
         f"<b>Größe der Oberfläche:</b> 90–150{NB}%, für Bildschirme mit hoher oder niedriger Auflösung.",
         "<b>Benachrichtigungen:</b> Auf Wunsch erscheinen Erinnerungen auch im Benachrichtigungsbereich des Computers, wenn im Browser ein anderer Tab geöffnet ist (beim ersten Mal fragt der Browser nach einer Berechtigung).",
+        '<b>Tresor:</b> nach wie vielen Minuten ohne Nutzung sich der Tresor selbst sperrt (5, 10 oder 30).',
         "<b>Sicherung:</b> den gesamten FluxOS-Ordner in einer ZIP-Datei auf dem Computer sichern und daraus wiederherstellen "
         "(siehe Kapitel 6).",
         "<b>Info:</b> die Version und die Lizenzen der mitgelieferten Schriftarten.",
@@ -384,8 +399,8 @@ DOC = [
         "USB-Stick); die übrigen Apps listet FluxOS auf und lässt ihre Daten unverändert.",
     ]),
     ("note", "Bei der ersten Sicherung fragt die App Einstellungen nach einer Berechtigung („möchte den gesamten FluxOS-Ordner "
-             f"sichern“). Eine Sicherung darf höchstens 4{NB}GB groß sein und höchstens 65.535 Dateien enthalten. Die Sicherung "
-             "ist nicht verschlüsselt: Jeder, der Zugriff auf den Computer hat, kann die ZIP-Datei öffnen."),
+             f"sichern“). Eine Sicherung darf höchstens 4{NB}GB groß sein und höchstens 65.535 Dateien enthalten. Abgesehen vom Tresor "
+             "ist die Sicherung nicht verschlüsselt: Jeder, der Zugriff auf den Computer hat, kann die ZIP-Datei öffnen. Der Tresor kommt verschlüsselt in die Sicherung; bei der Wiederherstellung kehrt er nur zurück, wenn das Laufwerk noch keinen Tresor hat."),
     ("cpb", 10),
 
     # --- 7. Tipps und Fragen
@@ -408,6 +423,8 @@ DOC = [
          "Ja: Dokument öffnet .docx- und .odt-Dateien, Tabelle öffnet .xlsx-, .ods- und .csv-Dateien. Enthält eine Datei etwas, "
          "das die Apps nicht unterstützen (zum Beispiel ein Makro, ein Diagramm oder eine Fußnote), weisen sie darauf hin, und "
          "die Datei wird unter einem neuen Namen gespeichert, damit das Original erhalten bleibt."),
+        ('Was ist, wenn ich das Passwort des Tresors vergesse?',
+         'Im Fenster <b>Öffnen…</b> des gesperrten Tresors öffnet <b>Passwort vergessen…</b> ihn mit dem Wiederherstellungscode, und Sie können ein neues Passwort festlegen. Ist auch der Code verloren, kann niemand den Inhalt des Tresors wiederherstellen.'),
         ("Welchen Browser brauche ich?",
          "Chrome, Edge, Chromium oder einen anderen Chromium-basierten Browser auf einem Desktop-PC oder Laptop (Brave erst nach "
          "dem Einschalten einer Einstellung). In Firefox und Safari läuft FluxOS schreibgeschützt."),
@@ -416,6 +433,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Was als Nächstes kommt"),
-    ("p", "Die nächsten Schritte: ein verschlüsselter Tresor für vertrauliche Dateien und neue "
+    ("p", "Die nächsten Schritte: ein Passwort-Manager auf Grundlage des Tresors und neue "
           "Apps: ein E-Book-Reader, eine Archivverwaltung, eine Aufgabenliste und ein Musikplayer."),
 ]

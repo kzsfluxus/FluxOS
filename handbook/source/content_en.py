@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS user manual",
     "subtitle": "User manual",
     "tagline": "A pocket operating system that runs from a folder in your browser",
-    "status": "Status: 13 December 2026 · office apps, PDF export, four languages, downloads, backup",
+    "status": "Status: 13 December 2026 · office apps, PDF export, four languages, downloads, backup, search, encrypted vault",
     "footer": "FluxOS — user manual",
     "contents": "Contents",
     "figure": "Figure {n}: {text}",
@@ -43,6 +43,7 @@ DOC = [
         ("data/", "The apps’ own data: the calendar’s events, the calculator’s history and so on."),
         ("apps/", "The apps. To install a new app, copy its folder here."),
         ("system/", "System files: fonts, your settings (language, interface size) and the permissions you have given."),
+        ('vault/', 'The encrypted <b>vault</b> (if you have made one): its files and their names are encrypted and cannot be read without the password.'),
         ("index.html", "This is what starts FluxOS."),
     ]),
     ("note", "To make a backup, simply copy the whole FluxOS folder, or use the <b>Backup</b> page of the Settings app (see "
@@ -144,6 +145,19 @@ DOC = [
         ("Ctrl+C / Ctrl+X / Ctrl+V", "Copy / cut / paste"),
         ("Ctrl+A", "Select all"),
     ]),
+
+    ("h3", 'The vault'),
+    ("p", 'In the <b>Vault</b> place you can keep confidential files encrypted: both their contents and their names. If the USB stick is lost, the vault cannot be read without the password. Create it first with <b>Create vault…</b>: FluxOS asks for the password twice (at least 10 characters; a sentence you can remember is best), then shows a <b>recovery code</b>. Write it down or print it, and keep it somewhere other than the USB stick.'),
+    ("shot", "app:files-vault.png", 'The open vault in Files'),
+    ("bullets", [
+        '<b>Open…</b>: you type the password into FluxOS’s own window; apps never see it. With <b>Forgot password…</b> you open the vault with the recovery code and set a new password.',
+        'In the open vault you work as in Documents: folders, renaming, copying in and out, dragging files in from the computer. Whatever you copy from the vault into Documents is no longer encrypted there.',
+        '<b>Delete…</b> in the vault is for good (after you confirm): the vault has no bin, because a copy there would not be encrypted.',
+        'Other apps can only reach the vault file you open from Files or pick in the <b>Vault</b> place of the open or save dialog. If an app wants a file in the locked vault, FluxOS asks for the password.',
+        'The vault locks with <b>Lock</b>, with the padlock on the taskbar, when you close the FluxOS tab, and by itself after a while without use (5, 10 or 30 minutes, on the <b>Vault</b> page of Settings).',
+        'Search does not look into the vault.',
+    ]),
+    ("note", 'The vault protects its contents from anyone who finds or copies the USB stick. It does not protect against malicious software running on the computer while the vault is open, so on someone else’s computer keep it open only as long as you need. If you lose both the password and the recovery code, the vault’s contents are lost for good.'),
 
     ("app", 'Search', 'Search all your documents, in their names and in their text. It can also be started from the search box in Files.'),
     ("shot", "app:search.png", 'Search: results with the matching text highlighted; name matches first'),
@@ -276,13 +290,14 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
     ]),
 
-    ("app", "Settings", "The FluxOS language, the interface size, notifications, backup, and information about FluxOS."),
+    ("app", "Settings", "The FluxOS language, the interface size, notifications, the vault, backup, and information about FluxOS."),
     ("shot", "app:settings.png", "Settings: the interface language", {"width": 10.5}),
     ("bullets", [
         "<b>Language:</b> Hungarian, English (British), German or French. The change applies at once, even in apps that are "
         "already open.",
         "<b>Interface size:</b> 90–150%, for high- or low-resolution screens.",
         "<b>Notifications:</b> you can have reminders also appear in the computer’s notification area when another browser tab is open (the first time, the browser asks for permission).",
+        '<b>Vault:</b> how long the vault may stay unused before it locks itself (5, 10 or 30 minutes).',
         "<b>Backup:</b> back up the whole FluxOS folder to a zip file on the computer, and restore from it (see chapter 6).",
         "<b>About:</b> the version and the licences of the fonts included.",
         "Changing the language does not change the content of your documents or the file formats.",
@@ -353,8 +368,8 @@ DOC = [
         "apps and leaves their data untouched.",
     ]),
     ("note", "The first time you make a backup, the Settings app asks for permission (“would like to back up the whole "
-             "FluxOS folder”). A backup can be at most 4 GB and hold at most 65,535 files. The backup is not encrypted: "
-             "anyone with access to the computer can open the zip file."),
+             "FluxOS folder”). A backup can be at most 4 GB and hold at most 65,535 files. Apart from the vault, the backup is not encrypted: "
+             "anyone with access to the computer can open the zip file. The vault goes into the backup encrypted; when restoring, it comes back only if the drive has no vault yet."),
     ("cpb", 10),
 
     # --- 7. Tips and questions
@@ -376,6 +391,8 @@ DOC = [
          "Yes: Document opens .docx and .odt files, and Spreadsheet opens .xlsx, .ods and .csv files. If a file contains "
          "something they do not handle (for example a macro, a chart or a footnote), they warn you, and the file is saved "
          "under a new name so that the original is kept."),
+        ('What if I forget the vault’s password?',
+         'In the locked vault’s <b>Open…</b> window, <b>Forgot password…</b> opens it with the recovery code and lets you set a new password. If the code is lost too, nobody can recover the vault’s contents.'),
         ("Which browser do I need?",
          "Chrome, Edge, Chromium or another Chromium-based browser on a desktop or laptop computer (in Brave only after "
          "turning on a setting). In Firefox and Safari FluxOS runs read-only."),
@@ -384,6 +401,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Coming next"),
-    ("p", "The next steps: an encrypted vault for confidential files, and new apps: an e-book "
+    ("p", "The next steps: a password manager built on the vault, and new apps: an e-book "
           "reader, an archive manager, a to-do list and a music player."),
 ]

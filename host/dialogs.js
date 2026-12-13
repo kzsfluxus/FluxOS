@@ -241,5 +241,123 @@
     }));
   }
 
-  window.FluxDialogs = { confirm, chooseApp, pickFile };
+  /** A rough strength for a password: 0 weak, 1 fair, 2 strong (length and kinds of characters). */
+  function strength(pw) {
+    let kinds = 0;
+    if (/[a-zà-ÿőű]/.test(pw)) kinds += 26;
+    if (/[A-ZÀ-ÞŐŰ]/.test(pw)) kinds += 26;
+    if (/[0-9]/.test(pw)) kinds += 10;
+    if (/[^a-zA-Z0-9à-ÿÀ-ÞőűŐŰ]/.test(pw)) kinds += 20;
+    const bits = [...pw].length * Math.log2(Math.max(kinds, 2));
+    return bits >= 75 ? 2 : bits >= 50 ? 1 : 0;
+  }
+
+  /**
+   * A form (e.g. passwords). `fields`: [{ name, label, type, strength?, autocomplete? }].
+   * A button with `check: true` runs `validate(value, values)` first: it answers an error
+   * text (the dialog stays open and shows it) or null. Resolves to { value, values }.
+   * Escape → cancelValue (values empty).
+   */
+  function form({ title, message, fields, buttons, cancelValue = null, validate = async () => null, note }) {
+    return enqueue(() => new Promise((resolve) => {
+      const d = overlay(title);
+      d.card.classList.add('dlg-form');
+      if (message) d.card.append(el('p', 'dlg-msg', message));
+      const inputs = {};
+      for (const f of fields) {
+        const lab = el('label', 'dlg-field', f.label);
+        const input = document.createElement('input');
+        input.type = f.type || 'text';
+        input.name = f.name;
+        input.className = 'dlg-name';
+        input.autocomplete = f.autocomplete || 'off';
+        input.spellcheck = false;
+        lab.append(input);
+        if (f.strength) {
+          const meter = el('span', 'dlg-strength');
+          const names = [T('gyenge'), T('közepes'), T('erős')];
+          input.addEventListener('input', () => {
+            const sc = input.value ? strength(input.value) : -1;
+            meter.dataset.level = sc;
+            meter.textContent = sc < 0 ? '' : T('Erősség: {0}', names[sc]);
+          });
+          lab.append(meter);
+        }
+        inputs[f.name] = input;
+        d.card.append(lab);
+      }
+      if (note) d.card.append(el('p', 'dlg-check', note));
+      const err = el('p', 'dlg-error');
+      d.card.append(err);
+      const values = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
+      let busy = false;
+      const row = buttonRow(buttons, async (v) => {
+        if (busy) return;
+        const b = buttons.find((x) => x.value === v);
+        if (b && b.check) {
+          busy = true;
+          row.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+          err.textContent = b.busyText || '';
+          let problem;
+          try { problem = await validate(v, values()); } catch (e) { problem = String(e.message || e); }
+          busy = false;
+          row.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+          if (problem) { err.textContent = problem; return; }
+        }
+        const vals = values();
+        Object.values(inputs).forEach((i) => { i.value = ''; });
+        d.close();
+        resolve({ value: v, values: vals });
+      });
+      d.card.append(row);
+      d.ov.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !busy) { d.close(); resolve({ value: cancelValue, values: {} }); }
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') row.querySelector('.dlg-btn.primary')?.click();
+      });
+      inputs[fields[0].name]?.focus();
+    }));
+  }
+
+  /** Shows a code to keep (the vault's recovery code): print button, and "done" only once confirmed. */
+  function showCode({ title, message, code, printLabel, checkLabel, doneLabel, printTitle }) {
+    return enqueue(() => new Promise((resolve) => {
+      const d = overlay(title);
+      d.card.append(el('p', 'dlg-msg', message));
+      d.card.append(el('p', 'dlg-code', code));
+      const lab = el('label', 'dlg-check');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'dlg-kept';
+      lab.append(box, document.createTextNode(' ' + checkLabel));
+      d.card.append(lab);
+      const row = buttonRow([{ label: printLabel, value: 'print' }, { label: doneLabel, value: 'done', primary: true }], (v) => {
+        if (v === 'print') {
+          const f = document.createElement('iframe');
+          f.className = 'print-frame';
+          document.body.append(f);
+          const doc = f.contentDocument;
+          doc.open();
+          doc.write('<!doctype html><meta charset="utf-8"><title></title><body style="font:14px sans-serif;padding:40px">');
+          doc.close();
+          doc.body.append(Object.assign(doc.createElement('h2'), { textContent: printTitle }));
+          doc.body.append(Object.assign(doc.createElement('p'), { textContent: message }));
+          doc.body.append(Object.assign(doc.createElement('p'), { textContent: code, style: 'font:22px monospace;letter-spacing:2px' }));
+          doc.body.append(Object.assign(doc.createElement('p'), { textContent: new Date().toLocaleDateString() }));
+          f.contentWindow.focus();
+          f.contentWindow.print();
+          setTimeout(() => f.remove(), 60000);
+          return;
+        }
+        d.close();
+        resolve(true);
+      });
+      const doneBtn = row.querySelector('[data-value="done"]');
+      doneBtn.disabled = true;
+      box.addEventListener('change', () => { doneBtn.disabled = !box.checked; });
+      d.card.append(row);
+      box.focus();
+    }));
+  }
+
+  window.FluxDialogs = { confirm, chooseApp, pickFile, form, showCode, strength };
 })();

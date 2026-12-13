@@ -52,6 +52,7 @@ window.FluxRuntime = function fluxRuntime(port) {
     if (key === 'lang') return ['hu', 'en', 'de', 'fr'].includes(value);
     if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
     if (key === 'notify_system') return typeof value === 'boolean';
+    if (key === 'vault_lock_minutes') return [5, 10, 30].includes(value);
     return false;
   }
 

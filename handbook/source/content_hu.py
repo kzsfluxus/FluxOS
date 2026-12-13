@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS kézikönyv",
     "subtitle": "Felhasználói kézikönyv",
     "tagline": "Zsebben hordható operációs rendszer, amely egy mappából fut a böngészőben",
-    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés",
+    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf",
     "footer": "FluxOS — felhasználói kézikönyv",
     "contents": "Tartalom",
     "figure": "{n}. ábra – {text}",
@@ -42,6 +42,7 @@ DOC = [
         ("data/", "Az appok saját adatai: a naptár eseményei, a számológép előzményei stb."),
         ("apps/", "Az appok. Új appot úgy telepíthetsz, hogy a mappáját ide másolod."),
         ("system/", "Rendszerfájlok: betűkészletek, a beállításaid (nyelv, felület mérete) és a megadott engedélyek."),
+        ('vault/', 'A titkosított <b>széf</b> (ha létrehoztad): a fájljai és a nevük is titkosítva vannak; a jelszó nélkül nem olvashatók.'),
         ("index.html", "Ezzel indul a FluxOS."),
     ]),
     ("note", "Biztonsági másolathoz elég a teljes FluxOS-mappát átmásolni, vagy a Beállítások app <b>Mentés</b> oldalát "
@@ -144,6 +145,19 @@ DOC = [
         ("Ctrl+C / Ctrl+X / Ctrl+V", "Másolás / kivágás / beillesztés"),
         ("Ctrl+A", "Minden elem kijelölése"),
     ]),
+
+    ("h3", 'A széf'),
+    ("p", 'A <b>Széf</b> helyen titkosítva tárolhatod a bizalmas fájlokat: a tartalmukat és a nevüket is. Ha a pendrive elveszik, a széf tartalma a jelszó nélkül nem olvasható. Először a <b>Széf létrehozása…</b> gombbal hozod létre: a FluxOS kétszer kéri a jelszót (legalább 10 karakter; egy jól megjegyezhető mondat a legjobb), majd megmutat egy <b>helyreállítási kódot</b>. Ezt írd le vagy nyomtasd ki, és tartsd a pendrive-tól külön.'),
+    ("shot", "app:files-vault.png", 'A nyitott széf a Fájlkezelőben'),
+    ("bullets", [
+        '<b>Kinyitás…</b>: a jelszót a FluxOS saját ablakában adod meg; az appok sosem látják. Az <b>Elfelejtett jelszó…</b> gombbal a helyreállítási kóddal nyithatod ki, és új jelszót állíthatsz be.',
+        'A nyitott széfben ugyanúgy dolgozhatsz, mint a Dokumentumok között: mappák, átnevezés, másolás be és ki, fájlok behúzása a gépről. Amit a széfből a Dokumentumok közé másolsz, az ott már nem titkosított.',
+        'A <b>Törlés…</b> a széfben végleges (megerősítés után): a széfnek nincs lomtára, mert oda titkosítatlan másolat kerülne.',
+        'A többi app csak azt a széfbeli fájlt érheti el, amelyet a Fájlkezelőből nyitsz meg, vagy amelyet a megnyitási vagy mentési ablakban a <b>Széf</b> helyen kiválasztasz. Ha egy app a zárt széfben lévő fájlt használna, a FluxOS jelszót kér.',
+        'A széf bezáródik a <b>Zárás</b> gombbal, a tálca lakatjára kattintva, a FluxOS lapjának bezárásakor, és magától is, ha egy ideig nem használod (5, 10 vagy 30 perc; a Beállítások <b>Széf</b> oldalán).',
+        'A Keresés nem keres a széfben.',
+    ]),
+    ("note", 'A széf attól véd, hogy aki megtalálja vagy lemásolja a pendrive-ot, elolvassa a tartalmát. Nem véd viszont a gépen futó kártevő ellen, amíg a széf nyitva van, ezért idegen gépen csak addig tartsd nyitva, amíg szükséges. Ha a jelszót és a helyreállítási kódot is elveszíted, a széf tartalma végleg elvész.'),
 
     ("app", 'Keresés', 'Keresés az összes dokumentumban: a fájlnevekben és a szövegükben is. A Fájlkezelő keresőmezőjéből is indítható.'),
     ("shot", "app:search.png", 'Keresés: a találatok kiemelt szövegrészlettel; elöl a név szerinti találatok'),
@@ -277,12 +291,13 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Visszavonás / újra"),
     ]),
 
-    ("app", "Beállítások", "A FluxOS nyelve, a felület mérete, az értesítések, a biztonsági mentés és a névjegy."),
+    ("app", "Beállítások", "A FluxOS nyelve, a felület mérete, az értesítések, a széf, a biztonsági mentés és a névjegy."),
     ("shot", "app:settings.png", "Beállítások: a felület nyelve", {"width": 10.5}),
     ("bullets", [
         "<b>Nyelv:</b> magyar, angol (brit), német vagy francia. Azonnal érvénybe lép, a már nyitott appokban is.",
         "<b>Felület mérete:</b> 90–150%, nagy vagy kis felbontású kijelzőhöz.",
         "<b>Értesítések:</b> bekapcsolhatod, hogy az emlékeztetők a gép értesítési sávjában is megjelenjenek, ha a böngészőben másik lapon vagy (az első alkalommal a böngésző engedélyt kér).",
+        '<b>Széf:</b> mennyi idő után záródjon be magától a széf, ha nem használod (5, 10 vagy 30 perc).',
         "<b>Mentés:</b> a teljes FluxOS-mappa mentése egy zip-fájlba a gépen, és visszaállítás belőle (lásd a 6. fejezetet).",
         "<b>Névjegy:</b> a verziószám és a mellékelt betűkészletek licencei.",
         "A nyelv váltása nem változtatja meg a dokumentumaid tartalmát és a fájlformátumokat.",
@@ -353,8 +368,8 @@ DOC = [
         "pendrive-on); a többi appot a FluxOS felsorolja, és az adataikat érintetlenül hagyja.",
     ]),
     ("note", "Az első mentéskor a Beállítások app engedélyt kér („biztonsági mentést szeretne készíteni”). Egy mentés "
-             "legfeljebb 4 GB méretű lehet, és legfeljebb 65 535 fájlt tartalmazhat. A mentés nem titkosított: a zip-fájlt "
-             "bárki megnyithatja, aki hozzáfér a géphez."),
+             "legfeljebb 4 GB méretű lehet, és legfeljebb 65 535 fájlt tartalmazhat. A mentés (a széf kivételével) nem titkosított: a zip-fájlt "
+             "bárki megnyithatja, aki hozzáfér a géphez. A széf titkosítva kerül a mentésbe; visszaállításkor csak akkor jön vissza, ha a meghajtón még nincs széf."),
     ("cpb", 10),
 
     # --- 7. Tippek és kérdések
@@ -374,6 +389,8 @@ DOC = [
          "Igen: a Dokumentum a .docx és az .odt, a Táblázat az .xlsx, az .ods és a .csv fájlokat nyitja meg. Ha egy fájlban "
          "olyasmi van, amit nem kezelnek (például makró, diagram vagy lábjegyzet), figyelmeztetnek erre, és a mentés új néven "
          "történik, hogy az eredeti megmaradjon."),
+        ('Mi van, ha elfelejtem a széf jelszavát?',
+         'A zárt széf <b>Kinyitás…</b> ablakában az <b>Elfelejtett jelszó…</b> gombbal a helyreállítási kóddal nyithatod ki, és új jelszót adhatsz meg. Ha a kód is elveszett, a széf tartalmát senki sem tudja visszaállítani.'),
         ("Milyen böngésző kell?",
          "Chrome, Edge, Chromium vagy más Chromium-alapú böngésző asztali gépen vagy laptopon (a Brave-ben csak egy kapcsoló "
          "bekapcsolása után). Firefoxban és Safariban a FluxOS csak olvasható módban fut."),
@@ -382,6 +399,6 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Ami még készül"),
-    ("p", "A következő lépések: titkosított széf a bizalmas fájloknak, valamint új appok: "
+    ("p", "A következő lépések: a széfre épülő jelszókezelő, valamint új appok: "
           "e-könyv-olvasó, archívumkezelő, teendőlista és zenelejátszó."),
 ]

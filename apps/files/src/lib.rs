@@ -11,10 +11,10 @@ use fluxos_egui::i18n::{self, Catalog, Lang};
 use fluxos_egui::{t, tf};
 use egui::{Align, Color32, Event, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use egui_extras::{Column, TableBuilder};
-use fluxos_egui::files::Entry;
+use fluxos_egui::files::{Entry, VaultStatus};
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::{sys, time, EguiApp};
-use model::{base_name, extension, join, trash_display_name, Model, Place, PreviewData, SortKey, TRASH};
+use model::{base_name, extension, join, trash_display_name, Model, Place, PreviewData, SortKey, VaultAction, TRASH};
 
 /// Translations of this app's texts (the Hungarian text is the key).
 pub const CATALOGS: [Catalog; 3] = [
@@ -47,6 +47,8 @@ pub struct FileManager {
     last_title: String,
     /// The words typed into the search field (handed to the Search app).
     pub search: String,
+    /// Vault items waiting for "delete for good?".
+    pub confirm_delete: Option<Vec<String>>,
 }
 
 pub fn format_size(n: u64) -> String {
@@ -106,6 +108,8 @@ impl FileManager {
             Place::Documents => base_name(&self.model.dir).to_string(),
             Place::Downloads if self.model.dir == fluxos_egui::files::DOWNLOADS => t("Letöltések").to_string(),
             Place::Downloads => base_name(&self.model.dir).to_string(),
+            Place::Vault if self.model.dir == fluxos_egui::files::VAULT => t("Széf").to_string(),
+            Place::Vault => base_name(&self.model.dir).to_string(),
         };
         let t = tf("Fájlkezelő — {0}", &[&where_]);
         if t != self.last_title {
@@ -120,6 +124,47 @@ impl FileManager {
         }
     }
 
+    /// Delete: to the bin, or in the vault (which has no bin) for good after asking.
+    pub fn delete_selection(&mut self) {
+        if self.model.place == Place::Vault {
+            if !self.model.selected.is_empty() {
+                self.confirm_delete = Some(self.model.selected.iter().cloned().collect());
+            }
+        } else {
+            self.model.trash_selection();
+        }
+    }
+
+    fn confirm_delete_dialog(&mut self, ctx: &egui::Context) {
+        let Some(names) = self.confirm_delete.clone() else { return };
+        let mut answer = None;
+        egui::Window::new(t("Végleges törlés"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_max_width(360.0);
+                let what = if names.len() == 1 { names[0].clone() } else { tf("{0} elem", &[&names.len()]) };
+                ui.label(tf("Véglegesen törlöd: {0}?", &[&what]));
+                ui.label(RichText::new(t("A széfnek nincs lomtára: a törölt fájl nem állítható vissza.")).color(palette::MUTED));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.add(egui::Button::new(RichText::new(t("Törlés")).color(egui::Color32::WHITE)).fill(palette::DANGER)).clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.button(t("Mégse")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        answer = Some(false);
+                    }
+                });
+            });
+        if let Some(yes) = answer {
+            self.confirm_delete = None;
+            if yes {
+                self.model.delete_selection_for_good();
+            }
+        }
+    }
+
     fn start_mkdir(&mut self) {
         let taken = self.model.entries.iter().map(|e| e.name.clone()).collect();
         let text = model::unique_name(t("Új mappa"), &taken);
@@ -128,7 +173,7 @@ impl FileManager {
 
     /// Keyboard shortcuts that work when no text field has focus.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.dialog.is_some() || ctx.memory(|m| m.focused().is_some()) {
+        if self.dialog.is_some() || self.confirm_delete.is_some() || ctx.memory(|m| m.focused().is_some()) {
             return;
         }
         let events = ctx.input(|i| i.events.clone());
@@ -139,7 +184,7 @@ impl FileManager {
                 Event::Cut => self.copy(ctx, true),
                 Event::Paste(_) => self.model.paste(),
                 Event::Key { key, pressed: true, modifiers, .. } => match key {
-                    Key::Delete => self.model.trash_selection(),
+                    Key::Delete => self.delete_selection(),
                     Key::Enter => {
                         if let Some(n) = self.model.selected.iter().next().cloned().filter(|_| self.model.selected.len() == 1) {
                             self.model.activate(&n);
@@ -207,6 +252,16 @@ impl FileManager {
                 if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     self.open_search();
                 }
+                // The open vault: lock it, or change its password.
+                if self.model.place == Place::Vault && self.model.vault == VaultStatus::Unlocked {
+                    ui.add_space(8.0);
+                    if ui.button(t("Zárás")).on_hover_text(t("A széf bezárása; újra a jelszóval nyitható")).clicked() {
+                        self.model.vault_request(VaultAction::Lock);
+                    }
+                    if ui.button(t("Jelszó módosítása…")).clicked() {
+                        self.model.vault_request(VaultAction::Password);
+                    }
+                }
             });
         });
         ui.add_space(4.0);
@@ -230,6 +285,10 @@ impl FileManager {
                     }
                 });
                 return;
+            }
+            let in_vault = self.model.place == Place::Vault;
+            if in_vault && self.model.vault != VaultStatus::Unlocked {
+                return; // the central panel offers to make or open it
             }
             if self.model.place == Place::Trash {
                 if ui.add_enabled(sel > 0, egui::Button::new(t("Visszaállítás"))).clicked() {
@@ -261,7 +320,11 @@ impl FileManager {
                 self.model.export_selection();
             }
             ui.separator();
-            if ui.add_enabled(sel > 0, egui::Button::new(t("Lomtárba"))).on_hover_text("Delete").clicked() {
+            if in_vault {
+                if ui.add_enabled(sel > 0, egui::Button::new(t("Törlés…"))).on_hover_text(t("Végleges törlés (Delete): a széfnek nincs lomtára")).clicked() {
+                    self.delete_selection();
+                }
+            } else if ui.add_enabled(sel > 0, egui::Button::new(t("Lomtárba"))).on_hover_text("Delete").clicked() {
                 self.model.trash_selection();
             }
         });
@@ -277,6 +340,19 @@ impl FileManager {
             }
             if ui.add(egui::Button::selectable(self.model.place == Place::Trash, t("Lomtár"))).clicked() {
                 self.model.open_place(Place::Trash);
+            }
+            let state = match self.model.vault {
+                VaultStatus::None => t("Titkosított széf: még nincs létrehozva"),
+                VaultStatus::Locked => t("Titkosított széf: zárva"),
+                VaultStatus::Unlocked => t("Titkosított széf: nyitva"),
+            };
+            let label = match self.model.vault {
+                VaultStatus::Locked => format!("{} · {}", t("Széf"), t("zárva")),
+                VaultStatus::Unlocked => format!("{} · {}", t("Széf"), t("nyitva")),
+                VaultStatus::None => t("Széf").to_string(),
+            };
+            if ui.add(egui::Button::selectable(self.model.place == Place::Vault, label)).on_hover_text(state).clicked() {
+                self.model.open_place(Place::Vault);
             }
             ui.add_space(6.0);
             ui.label(RichText::new(t("A gépen")).color(palette::MUTED).small());
@@ -344,7 +420,12 @@ impl FileManager {
                 ui.close();
             }
             ui.separator();
-            if ui.button(t("Lomtárba")).clicked() {
+            if self.model.place == Place::Vault {
+                if ui.button(t("Törlés…")).clicked() {
+                    self.delete_selection();
+                    ui.close();
+                }
+            } else if ui.button(t("Lomtárba")).clicked() {
                 self.model.trash_selection();
                 ui.close();
             }
@@ -540,7 +621,15 @@ impl FileManager {
 impl EguiApp for FileManager {
     fn new(_ctx: &egui::Context) -> Self {
         i18n::register(&CATALOGS);
-        FileManager { model: Model::new(), view: View::List, dialog: None, texture: None, last_title: String::new(), search: String::new() }
+        FileManager {
+            model: Model::new(),
+            view: View::List,
+            dialog: None,
+            texture: None,
+            last_title: String::new(),
+            search: String::new(),
+            confirm_delete: None,
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
@@ -570,7 +659,7 @@ impl EguiApp for FileManager {
                 });
             });
         });
-        egui::Panel::left("fm-places").resizable(false).exact_size(150.0).show(ui, |ui| self.places(ui));
+        egui::Panel::left("fm-places").resizable(false).exact_size(166.0).show(ui, |ui| self.places(ui));
         if self.model.single_selected_file().is_some() {
             egui::Panel::right("fm-preview").resizable(true).default_size(280.0).show(ui, |ui| self.preview_pane(ui));
         }
@@ -586,12 +675,37 @@ impl EguiApp for FileManager {
                         self.model.attach_downloads();
                     }
                 });
+            } else if self.model.place == Place::Vault && self.model.vault != VaultStatus::Unlocked {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() / 4.0);
+                    ui.set_max_width(440.0);
+                    if self.model.vault == VaultStatus::None {
+                        ui.label(RichText::new(t("Titkosított széf")).strong().size(theme::BODY + 3.0));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(t("A széfben lévő fájlokat és a nevüket is titkosítva tárolja a FluxOS. Ha a pendrive elveszik, a tartalmuk a jelszó nélkül nem olvasható.")).color(palette::MUTED));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(t("Létrehozáskor kapsz egy helyreállítási kódot is: ha a jelszót és a kódot is elveszíted, a széf tartalma végleg elvész.")).color(palette::MUTED));
+                        ui.add_space(12.0);
+                        if ui.add(theme::primary_button(t("Széf létrehozása…"))).clicked() {
+                            self.model.vault_request(VaultAction::Create);
+                        }
+                    } else {
+                        ui.label(RichText::new(t("A széf zárva van.")).strong().size(theme::BODY + 3.0));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(t("Nyisd ki a jelszóval (vagy a helyreállítási kóddal). Használat nélkül egy idő után magától bezáródik; a tálca lakatjára kattintva te is bezárhatod.")).color(palette::MUTED));
+                        ui.add_space(12.0);
+                        if ui.add(theme::primary_button(t("Kinyitás…"))).clicked() {
+                            self.model.vault_request(VaultAction::Unlock);
+                        }
+                    }
+                });
             } else if self.model.entries.is_empty() && !self.model.busy {
                 ui.centered_and_justified(|ui| {
                     let msg = match self.model.place {
                         Place::Trash => t("A lomtár üres."),
                         Place::Downloads => t("Ez a mappa üres."),
                         Place::Documents => t("Ez a mappa üres. Húzz ide fájlokat a gépről."),
+                        Place::Vault => t("A széf üres. Húzz ide fájlokat a gépről, vagy másold be őket a Dokumentumok közül."),
                     };
                     ui.label(RichText::new(msg).color(palette::MUTED));
                 });
@@ -603,6 +717,7 @@ impl EguiApp for FileManager {
             }
         });
         self.name_dialog(&ctx);
+        self.confirm_delete_dialog(&ctx);
     }
 }
 
@@ -676,6 +791,56 @@ mod tests {
         m.detach_downloads();
         run(&mut m);
         assert!(m.downloads_missing);
+    }
+
+    fn settle(m: &mut Model) {
+        for _ in 0..8 {
+            m.update();
+        }
+    }
+
+    #[test]
+    fn the_vault_place() {
+        use fluxos_egui::sys as raw;
+        raw::test_vault(0);
+        raw::test_vault_answer(0);
+        let ctx = egui::Context::default();
+        let mut f = FileManager::new(&ctx);
+        settle(&mut f.model);
+        assert_eq!(f.model.vault, VaultStatus::None);
+        f.model.open_place(Place::Vault);
+        settle(&mut f.model);
+        assert!(f.model.entries.is_empty() && f.model.place == Place::Vault);
+        f.model.vault_request(VaultAction::Create);
+        settle(&mut f.model);
+        assert_eq!(f.model.vault, VaultStatus::Unlocked);
+        assert_eq!(f.model.dir, fluxos_egui::files::VAULT);
+        raw::test_put_shared("@vault/titok.txt", b"psszt");
+        raw::test_put_shared("@vault/másik.txt", b"x");
+        f.model.refresh();
+        settle(&mut f.model);
+        assert_eq!(f.model.entries.len(), 2, "{:?}", f.model.entries);
+        assert_eq!(f.model.crumbs()[0].0, "Széf");
+        // Delete asks first, and goes for good (not into the bin).
+        f.model.click("titok.txt", false);
+        f.delete_selection();
+        assert_eq!(f.confirm_delete.as_deref(), Some(&["titok.txt".to_string()][..]));
+        assert!(raw::test_get_shared("@vault/titok.txt").is_some(), "nothing deleted before the answer");
+        f.confirm_delete = None;
+        f.model.delete_selection_for_good();
+        settle(&mut f.model);
+        assert!(raw::test_get_shared("@vault/titok.txt").is_none());
+        assert!(f.model.trash_index.values().all(|v| !v.contains("titok")), "nothing remembered for the bin");
+        // Copying out says it will not be encrypted there.
+        f.model.click("másik.txt", false);
+        f.model.copy_selection(false);
+        assert!(f.model.status.contains("titkosítatlan"), "{}", f.model.status);
+        // Locked: nothing of it stays on screen, the clipboard forgets vault paths.
+        f.model.vault_request(VaultAction::Lock);
+        settle(&mut f.model);
+        assert_eq!(f.model.vault, VaultStatus::Locked);
+        assert!(f.model.entries.is_empty() && f.model.clipboard.is_none());
+        raw::test_vault(0);
     }
 
     #[test]

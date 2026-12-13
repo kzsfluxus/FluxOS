@@ -274,6 +274,39 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
 - A PDF-ek szövegét egyelőre nem olvassuk: a beágyazott fontok kódolása miatt
   ez külön feladat.
 
+### D18. Titkosított széf (Z2c1: a host része)
+- **Mit véd:** ha a pendrive-ot megtalálják vagy lemásolják, a széf tartalma, a
+  fájlnevek és a mappaszerkezet nem olvasható, és nem módosítható észrevétlenül.
+  Nem véd a nyitott széf mellett futó kártevő ellen, sem az ellen, hogy valaki a
+  pendrive-on lévő FluxOS-t meghamisítja, és megvárja a jelszó beírását.
+- **Csak WebCrypto:** PBKDF2-SHA256 (600 000 ismétlés, az OWASP ajánlása),
+  HKDF, AES-GCM. Az Argon2id erősebb volna, de külső kódot (WASM) kellene hozni
+  és auditálni; a beépített primitívekkel nincs saját kriptográfiai kód.
+- **Borítékos kulcs:** a véletlen főkulcsot a jelszó és a helyreállítási kód is
+  becsomagolja. Jelszócsere vagy helyreállítás csak a fejlécet írja át; a
+  főkulcs a memóriában nem kiolvasható kulcsként él (jelszócserénél egy
+  pillanatra a régi jelszóval kiolvashatóként oldjuk fel, csak az újracsomagoláshoz).
+- **Index külön, fájlonként külön titkosítás:** a fájlnevek csak az indexben
+  vannak; a fájlok véletlen azonosítón, 4 KiB-ra kiegészítve, így kívülről csak a
+  darabszám és a hozzávetőleges méret látszik. A kiegészítő adat a helyhez köti
+  a titkosított tartalmat (felcserélt fájl → hiba, nem rossz adat).
+- **Atomi írás sorrenddel:** új azonosító → index → régi törlése; a böngésző
+  fájlonként atomi írása miatt megszakadt írásnál a régi változat marad meg.
+- **Hozzáférés (1a döntés):** a széf a `@vault/…` útvonalakon a Letöltések
+  mintáját követi, de szigorúbban: listázni csak a `files:manage` szint tud, a
+  többi app csak a felhasználó által kiválasztott fájlt (meglévő fájlonkénti
+  engedély). A jelszót mindig a host kéri be (saját űrlap-ablak), appnak nem jut el.
+- **Zárt széf hozzáféréskor:** a host felkínálja a nyitást, az app közben vár;
+  elutasításkor új státuszkód: `-8` LOCKED.
+- **Döntések:** a Keresés nem keres a széfben; a törlés végleges (megerősítést a
+  Fájlkezelő kér, Z2c2); az automatikus zárás 5/10/30 perc (`vault_lock_minutes`).
+- **Z2c2, felület:** a Fájlkezelő „Széf” helye (létrehozás, nyitás, zárás,
+  jelszócsere; a törlés megerősítést kér), a tálca lakatja (nyitott széfnél
+  látszik, kattintásra zár), a Beállítások „Széf” oldala (5/10/30 perc). A
+  behúzott fájlok és a „Letöltés a gépre” is a széfen át megy (titkosítva be,
+  visszafejtve ki); a hostban ehhez az importálás és a letöltés is a közös
+  `vol()` útvonal-feloldást használja.
+
 ## 2. Mappastruktúra az USB-n
 
 ```

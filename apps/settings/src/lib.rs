@@ -28,6 +28,7 @@ pub enum Page {
     Language,
     Size,
     Notifications,
+    Vault,
     Backup,
     About,
 }
@@ -137,6 +138,17 @@ impl SettingsApp {
                         text += "\n";
                         text += &tf("Nem töltöttem vissza, mert már vannak adataik vagy futnak: {0}.", &[&r.skipped_apps.join(", ")]);
                     }
+                    match r.vault {
+                        files::RestoredVault::Restored => {
+                            text += "\n";
+                            text += t("A széf is visszakerült (ugyanazzal a jelszóval nyitható).");
+                        }
+                        files::RestoredVault::Skipped => {
+                            text += "\n";
+                            text += t("A mentésben lévő széfet nem töltöttem vissza, mert ezen a meghajtón már van széf.");
+                        }
+                        files::RestoredVault::None => {}
+                    }
                     self.backup_result = text;
                 }
                 Err(e) => self.backup_error(e),
@@ -207,6 +219,38 @@ impl SettingsApp {
         ui.label(RichText::new(t("Így akkor is látod az emlékeztetőt, ha a böngészőben másik lapon vagy. Az első bekapcsoláskor a böngésző engedélyt kér.")).color(palette::MUTED));
         ui.add_space(10.0);
         ui.label(RichText::new(t("Ha a FluxOS lapja be van zárva, nem érkezik értesítés. Az ilyenkor elmulasztott emlékeztetőket a következő indításkor összesítve látod (legfeljebb egy napra visszamenőleg).")).color(palette::MUTED));
+    }
+
+    /// After how many minutes without use the vault locks itself (5, 10 or 30; 10 by default).
+    pub fn vault_lock_minutes() -> u32 {
+        settings::read()
+            .into_iter()
+            .find_map(|(k, v)| match (k.as_str(), v) {
+                ("vault_lock_minutes", Value::Num(n)) if [5.0, 10.0, 30.0].contains(&n) => Some(n as u32),
+                _ => None,
+            })
+            .unwrap_or(10)
+    }
+
+    pub fn set_vault_lock_minutes(&mut self, minutes: u32) {
+        let code = settings::set("vault_lock_minutes", Value::Num(minutes as f64));
+        self.report(code);
+    }
+
+    fn vault_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading(t("Titkosított széf"));
+        ui.add_space(6.0);
+        ui.label(t("A széfet a Fájlkezelőben hozhatod létre, nyithatod ki és zárhatod be. Itt azt állíthatod be, mikor záródjon be magától."));
+        ui.add_space(10.0);
+        ui.label(RichText::new(t("Automatikus zárás ennyi idő után, ha nem használod:")).strong());
+        let now = Self::vault_lock_minutes();
+        for m in [5u32, 10, 30] {
+            if ui.radio(now == m, tf("{0} perc", &[&m])).clicked() && now != m {
+                self.set_vault_lock_minutes(m);
+            }
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new(t("A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz.")).color(palette::MUTED));
     }
 
     fn backup_page(&mut self, ui: &mut egui::Ui) {
@@ -291,7 +335,7 @@ impl EguiApp for SettingsApp {
         }
         egui::Panel::left("settings-pages").resizable(false).exact_size(196.0).show(ui, |ui| {
             ui.add_space(8.0);
-            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::Notifications, t("Értesítések")), (Page::Backup, t("Mentés")), (Page::About, t("Névjegy"))] {
+            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::Notifications, t("Értesítések")), (Page::Vault, t("Széf")), (Page::Backup, t("Mentés")), (Page::About, t("Névjegy"))] {
                 if ui.add_sized([176.0, 30.0], egui::Button::selectable(self.page == p, label)).clicked() {
                     self.page = p;
                 }
@@ -307,6 +351,7 @@ impl EguiApp for SettingsApp {
             Page::Language => self.language_page(ui),
             Page::Size => self.size_page(ui),
             Page::Notifications => self.notifications_page(ui),
+            Page::Vault => self.vault_page(ui),
             Page::Backup => self.backup_page(ui),
             Page::About => self.about_page(ui),
         });
@@ -361,6 +406,19 @@ mod tests {
         assert!(SettingsApp::notify_system() && a.status.is_empty());
         a.set_notify_system(false);
         assert!(!SettingsApp::notify_system());
+        raw::test_put_system("settings.json", None);
+    }
+
+    #[test]
+    fn vault_lock_time_goes_through_the_host() {
+        raw::test_put_system("settings.json", None);
+        let ctx = egui::Context::default();
+        let mut a = SettingsApp::new(&ctx);
+        assert_eq!(SettingsApp::vault_lock_minutes(), 10);
+        a.set_vault_lock_minutes(30);
+        assert_eq!(SettingsApp::vault_lock_minutes(), 30);
+        a.set_vault_lock_minutes(7);
+        assert_eq!(SettingsApp::vault_lock_minutes(), 30, "only 5, 10 or 30");
         raw::test_put_system("settings.json", None);
     }
 

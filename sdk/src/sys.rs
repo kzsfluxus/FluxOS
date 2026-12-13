@@ -407,8 +407,57 @@ mod imp {
         DOWNLOADS_ANSWER.with(|d| *d.borrow_mut() = status);
     }
 
+    thread_local! {
+        /// The stub's vault: 0 none, 1 locked, 2 open; and how its dialogs end (0 done, -6 cancelled).
+        static VAULT: RefCell<u8> = const { RefCell::new(0) };
+        static VAULT_ANSWER: RefCell<i32> = const { RefCell::new(0) };
+    }
+
+    /// Sets the stub's vault: 0 none (its files are forgotten), 1 locked, 2 open (tests).
+    pub fn test_vault(state: u8) {
+        VAULT.with(|v| *v.borrow_mut() = state);
+        if state == 0 {
+            SHARED.with(|s| s.borrow_mut().retain(|k, _| !k.starts_with("@vault/")));
+        }
+    }
+
+    /// How the next vault dialog ends: 0 done, -6 cancelled, -3 wrong password… (tests).
+    pub fn test_vault_answer(status: i32) {
+        VAULT_ANSWER.with(|v| *v.borrow_mut() = status);
+    }
+
     /// Full access, no dialogs: enough to test app logic against the files API.
     pub fn files_request(op: u32, a: &str, b: &[u8]) -> u32 {
+        // The vault: requests 15–19, and "@vault/…" paths only while it is open.
+        let vault = VAULT.with(|v| *v.borrow());
+        let answer = VAULT_ANSWER.with(|v| *v.borrow());
+        let set_vault = |s: u8| VAULT.with(|v| *v.borrow_mut() = s);
+        match op {
+            15 => return complete(0, [&b"none"[..], b"locked", b"unlocked"][vault as usize].to_vec()),
+            16 if vault != 0 => return complete(-4, vec![]),
+            16 | 17 | 19 if answer != 0 => return complete(answer, vec![]),
+            16 | 17 => {
+                set_vault(2);
+                return complete(0, vec![]);
+            }
+            18 => {
+                if vault == 2 {
+                    set_vault(1);
+                }
+                return complete(0, vec![]);
+            }
+            19 => return complete(if vault == 0 { -1 } else { 0 }, vec![]),
+            _ => {}
+        }
+        let in_v = |p: &str| p == "@vault" || p.starts_with("@vault/");
+        let to_path = if matches!(op, 6 | 7) { String::from_utf8_lossy(b).into_owned() } else { String::new() };
+        if in_v(a) || in_v(&to_path) {
+            match vault {
+                0 => return complete(-1, vec![]),
+                1 => return complete(-8, vec![]),
+                _ => {}
+            }
+        }
         // The Downloads folder: missing until attached, and read-only (things can be copied out of it).
         let in_dl = |p: &str| p == "@downloads" || p.starts_with("@downloads/");
         match op {

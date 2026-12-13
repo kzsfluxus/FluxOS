@@ -263,6 +263,7 @@ impl FileErrorText for fluxos_sdk::files::Error {
             Error::Io => t("írási/olvasási hiba"),
             Error::Cancelled => t("megszakítva"),
             Error::ReadOnly => t("a meghajtó csak olvasható"),
+            Error::Locked => t("a széf zárva van"),
             Error::Other(_) => t("ismeretlen hiba"),
         }
     }

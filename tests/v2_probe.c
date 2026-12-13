@@ -13,6 +13,7 @@
 //   K <path|path…>         file_export (| between paths) → "EXP <status>"
 //   a <id> <when> <title> <body…>  alarm_set (when: YYYY-MM-DDTHH:MM, local) → "ALARM <status>"
 //   c <id|->               alarm_clear (- clears all) → "CLEAR <status>"
+//   v <op>                 files_request op with no arguments (vault 15–19) → REQ, then DONE
 //   l <app id> <text…>     app_launch: the text arrives in that app as if pasted → "LAUNCH <status>"
 //   B <mime> <0|1> <text>  browser_show (1 = print)  → "SHOW <status>"
 //   P                      logs a PANIC line, then traps
@@ -164,6 +165,13 @@ EXPORT void fx_text(uint32_t p, uint32_t n) {
       break;
     }
     case 'l': an = token(&a); bn = rest(&b); puts_("LAUNCH "); puti(app_launch(a, an, b, bn)); flush(); break;
+    case 'v': {  // v <op>: a request with no arguments (the vault's 15–19)
+      uint32_t op = 0;
+      an = token(&a);
+      for (uint32_t i = 0; i < an; i++) op = op * 10 + (uint32_t)(a[i] - '0');
+      req(files_request(op, 0, 0, 0, 0));
+      break;
+    }
     case 'c': an = token(&a); if (an == 1 && *a == '-') an = 0; puts_("CLEAR "); puti(alarm_clear(a, an)); flush(); break;
     case 'X': an = token(&a); puts_("OW "); puti(open_with(a, an)); flush(); break;
     case 'N': an = token(&a); bn = rest(&b); notify(a, an, b, bn); puts_("NOTIFIED"); flush(); break;

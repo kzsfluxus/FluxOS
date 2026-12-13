@@ -12,7 +12,7 @@ META = {
     "title": "Manuel de FluxOS",
     "subtitle": "Manuel d’utilisation",
     "tagline": "Un système d’exploitation de poche qui fonctionne depuis un dossier, dans le navigateur",
-    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde",
+    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré",
     "footer": "FluxOS — manuel d’utilisation",
     "contents": "Sommaire",
     "figure": "Figure {n} – {text}",
@@ -51,6 +51,7 @@ DOC = [
         ("apps/", "Les applications. Pour installer une nouvelle application, copiez son dossier ici."),
         ("system/", "Les fichiers système : polices, vos paramètres (langue, taille de l’interface) et les autorisations "
                     "accordées."),
+        ('vault/', 'Le <b>coffre</b> chiffré (si vous en avez créé un) : ses fichiers et leurs noms sont chiffrés et illisibles sans le mot de passe.'),
         ("index.html", "C’est lui qui lance FluxOS."),
     ]),
     ("note", "Pour faire une copie de sauvegarde, il suffit de copier tout le dossier FluxOS, ou d’utiliser la page "
@@ -167,6 +168,19 @@ DOC = [
         ("Ctrl+C / Ctrl+X / Ctrl+V", "Copier / couper / coller"),
         ("Ctrl+A", "Tout sélectionner"),
     ]),
+
+    ("h3", 'Le coffre'),
+    ("p", 'L’emplacement <b>Coffre</b> permet de conserver des fichiers confidentiels chiffrés : leur contenu comme leurs noms. Si la clé USB est perdue, le coffre est illisible sans le mot de passe. Créez-le d’abord avec <b>Créer le coffre…</b> : FluxOS demande deux fois le mot de passe (au moins 10 caractères ; le mieux est une phrase facile à retenir), puis affiche un <b>code de récupération</b>. Notez-le ou imprimez-le, et conservez-le ailleurs que sur la clé USB.'),
+    ("shot", "app:files-vault.png", 'Le coffre ouvert dans Fichiers'),
+    ("bullets", [
+        '<b>Ouvrir… :</b> vous saisissez le mot de passe dans la fenêtre propre à FluxOS ; les applications ne le voient jamais. Avec <b>Mot de passe oublié…</b>, vous ouvrez le coffre avec le code de récupération et choisissez un nouveau mot de passe.',
+        'Dans le coffre ouvert, vous travaillez comme dans Documents : dossiers, renommage, copie vers et depuis le coffre, fichiers glissés depuis l’ordinateur. Ce que vous copiez du coffre vers Documents n’y est plus chiffré.',
+        '<b>Supprimer…</b> est définitif dans le coffre (après confirmation) : le coffre n’a pas de corbeille, car une copie y serait non chiffrée.',
+        'Les autres applications n’accèdent qu’au fichier du coffre que vous ouvrez depuis Fichiers ou choisissez à l’emplacement <b>Coffre</b> de la fenêtre d’ouverture ou d’enregistrement. Si une application veut un fichier du coffre verrouillé, FluxOS demande le mot de passe.',
+        'Le coffre se verrouille avec <b>Verrouiller</b>, avec le cadenas de la barre des tâches, à la fermeture de l’onglet de FluxOS, et tout seul après un moment sans utilisation (5, 10 ou 30 minutes, sur la page <b>Coffre</b> des Paramètres).',
+        'Recherche ne cherche pas dans le coffre.',
+    ]),
+    ("note", 'Le coffre protège son contenu contre quiconque trouve ou copie la clé USB. Il ne protège pas contre un logiciel malveillant qui s’exécute sur l’ordinateur pendant que le coffre est ouvert : sur un ordinateur qui n’est pas le vôtre, ne le laissez ouvert que le temps nécessaire. Si vous perdez le mot de passe et le code de récupération, le contenu du coffre est perdu définitivement.'),
 
     ("app", 'Recherche', 'Rechercher dans tous vos documents, dans leurs noms comme dans leur texte. L’application peut aussi être lancée depuis le champ de recherche de Fichiers.'),
     ("shot", "app:search.png", 'Recherche : résultats avec le texte trouvé mis en évidence ; les correspondances dans le nom d’abord'),
@@ -315,13 +329,14 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Annuler / rétablir"),
     ]),
 
-    ("app", "Paramètres", "La langue de FluxOS, la taille de l’interface, les notifications, la sauvegarde et les informations sur FluxOS."),
+    ("app", "Paramètres", "La langue de FluxOS, la taille de l’interface, les notifications, le coffre, la sauvegarde et les informations sur FluxOS."),
     ("shot", "app:settings.png", "Paramètres : la langue de l’interface", {"width": 10.5}),
     ("bullets", [
         "<b>Langue :</b> hongrois, anglais (britannique), allemand ou français. Le changement s’applique immédiatement, même "
         "dans les applications déjà ouvertes.",
         "<b>Taille de l’interface :</b> de 90 à 150 %, pour les écrans à haute ou basse résolution.",
         "<b>Notifications :</b> vous pouvez faire apparaître les rappels aussi dans la zone de notification de l’ordinateur quand un autre onglet du navigateur est ouvert (la première fois, le navigateur demande une autorisation).",
+        '<b>Coffre :</b> après combien de temps sans utilisation le coffre se verrouille tout seul (5, 10 ou 30 minutes).',
         "<b>Sauvegarde :</b> sauvegarder tout le dossier FluxOS dans un fichier zip sur l’ordinateur, et le restaurer à partir "
         "de celui-ci (voir le chapitre 6).",
         "<b>À propos :</b> la version et les licences des polices fournies.",
@@ -400,8 +415,8 @@ DOC = [
         "USB) ; FluxOS indique les autres applications et laisse leurs données intactes.",
     ]),
     ("note", "Lors de la première sauvegarde, l’application Paramètres demande une autorisation (« souhaite sauvegarder tout "
-             "le dossier FluxOS »). Une sauvegarde peut contenir au plus 4 Go et 65 535 fichiers. La sauvegarde n’est pas "
-             "chiffrée : toute personne ayant accès à l’ordinateur peut ouvrir le fichier zip."),
+             "le dossier FluxOS »). Une sauvegarde peut contenir au plus 4 Go et 65 535 fichiers. En dehors du coffre, la sauvegarde n’est pas "
+             "chiffrée : toute personne ayant accès à l’ordinateur peut ouvrir le fichier zip. Le coffre est sauvegardé chiffré ; lors d’une restauration, il ne revient que si le lecteur n’a pas encore de coffre."),
     ("cpb", 10),
 
     # --- 7. Conseils et questions
@@ -424,6 +439,8 @@ DOC = [
          "Oui : Document ouvre les fichiers .docx et .odt, et le Tableur les fichiers .xlsx, .ods et .csv. Si un fichier "
          "contient quelque chose qu’ils ne gèrent pas (par exemple une macro, un graphique ou une note de bas de page), ils "
          "vous en avertissent, et le fichier est enregistré sous un nouveau nom pour que l’original soit conservé."),
+        ('Et si j’oublie le mot de passe du coffre ?',
+         'Dans la fenêtre <b>Ouvrir…</b> du coffre verrouillé, <b>Mot de passe oublié…</b> l’ouvre avec le code de récupération et vous permet de choisir un nouveau mot de passe. Si le code est perdu lui aussi, personne ne peut récupérer le contenu du coffre.'),
         ("Quel navigateur faut-il ?",
          "Chrome, Edge, Chromium ou un autre navigateur basé sur Chromium, sur un ordinateur de bureau ou un portable (dans "
          "Brave, seulement après avoir activé un réglage). Dans Firefox et Safari, FluxOS fonctionne en lecture seule."),
@@ -432,7 +449,7 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Prochaines étapes"),
-    ("p", "Les prochaines étapes : un coffre chiffré pour les fichiers confidentiels, et "
+    ("p", "Les prochaines étapes : un gestionnaire de mots de passe fondé sur le coffre, et "
           "de nouvelles applications : une liseuse de livres numériques, un gestionnaire d’archives, une liste de tâches et un "
           "lecteur de musique."),
 ]

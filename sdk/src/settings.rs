@@ -29,6 +29,8 @@ pub fn valid(key: &str, value: &Value) -> bool {
         ("zoom", Value::Num(z)) => (ZOOM_MIN..=ZOOM_MAX).contains(z),
         // Alarms also in the computer's notification area (the host asks the browser first).
         ("notify_system", Value::Bool(_)) => true,
+        // After this many minutes without use the vault closes by itself.
+        ("vault_lock_minutes", Value::Num(m)) => [5.0, 10.0, 30.0].contains(m),
         _ => false,
     }
 }

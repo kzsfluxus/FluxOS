@@ -21,4 +21,5 @@ már létezik = existiert bereits
 írási/olvasási hiba = Lese-/Schreibfehler
 megszakítva = abgebrochen
 a meghajtó csak olvasható = das Laufwerk ist schreibgeschützt
+a széf zárva van = der Tresor ist gesperrt
 ismeretlen hiba = unbekannter Fehler

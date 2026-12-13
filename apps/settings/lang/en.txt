@@ -38,3 +38,11 @@ Az emlékeztetők (például a Naptár eseményeié) a FluxOS asztalának jobb a
 Értesítés a gép értesítési sávjában is = Also notify in the computer’s notification area
 Így akkor is látod az emlékeztetőt, ha a böngészőben másik lapon vagy. Az első bekapcsoláskor a böngésző engedélyt kér. = Then you see reminders even when another browser tab is open. The first time you switch this on, the browser asks for permission.
 Ha a FluxOS lapja be van zárva, nem érkezik értesítés. Az ilyenkor elmulasztott emlékeztetőket a következő indításkor összesítve látod (legfeljebb egy napra visszamenőleg). = When the FluxOS tab is closed, no notifications arrive. Reminders missed in the meantime are shown together the next time you start FluxOS (up to one day back).
+A széf is visszakerült (ugyanazzal a jelszóval nyitható). = The vault was restored too (it opens with the same password).
+A mentésben lévő széfet nem töltöttem vissza, mert ezen a meghajtón már van széf. = The vault in the backup was not restored, because this drive already has one.
+Széf = Vault
+Titkosított széf = Encrypted vault
+A széfet a Fájlkezelőben hozhatod létre, nyithatod ki és zárhatod be. Itt azt állíthatod be, mikor záródjon be magától. = You create, open and lock the vault in Files. Here you set when it locks itself.
+Automatikus zárás ennyi idő után, ha nem használod: = Lock automatically after this long without use:
+{0} perc = {0} minutes
+A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz. = The vault also locks when you close the FluxOS tab or click the padlock on the taskbar.

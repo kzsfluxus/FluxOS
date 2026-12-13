@@ -38,3 +38,11 @@ Az emlékeztetők (például a Naptár eseményeié) a FluxOS asztalának jobb a
 Értesítés a gép értesítési sávjában is = Notifier aussi dans la zone de notification de l’ordinateur
 Így akkor is látod az emlékeztetőt, ha a böngészőben másik lapon vagy. Az első bekapcsoláskor a böngésző engedélyt kér. = Vous voyez ainsi les rappels même si un autre onglet du navigateur est ouvert. La première fois que vous l’activez, le navigateur demande une autorisation.
 Ha a FluxOS lapja be van zárva, nem érkezik értesítés. Az ilyenkor elmulasztott emlékeztetőket a következő indításkor összesítve látod (legfeljebb egy napra visszamenőleg). = Quand l’onglet de FluxOS est fermé, aucune notification n’arrive. Les rappels manqués entre-temps s’affichent ensemble au prochain démarrage (jusqu’à un jour en arrière).
+A széf is visszakerült (ugyanazzal a jelszóval nyitható). = Le coffre a aussi été restauré (il s’ouvre avec le même mot de passe).
+A mentésben lévő széfet nem töltöttem vissza, mert ezen a meghajtón már van széf. = Le coffre de la sauvegarde n’a pas été restauré, car ce lecteur en possède déjà un.
+Széf = Coffre
+Titkosított széf = Coffre chiffré
+A széfet a Fájlkezelőben hozhatod létre, nyithatod ki és zárhatod be. Itt azt állíthatod be, mikor záródjon be magától. = Le coffre se crée, s’ouvre et se verrouille dans Fichiers. Ici, vous choisissez quand il se verrouille tout seul.
+Automatikus zárás ennyi idő után, ha nem használod: = Verrouillage automatique après cette durée sans utilisation :
+{0} perc = {0} minutes
+A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz. = Le coffre se verrouille aussi quand vous fermez l’onglet de FluxOS ou cliquez sur le cadenas de la barre des tâches.

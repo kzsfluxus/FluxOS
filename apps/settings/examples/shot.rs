@@ -25,7 +25,7 @@ fn main() {
             Lang::De => "Wiederhergestellt",
             Lang::Fr => "Restauré",
         };
-        for (page, name) in [(Page::Language, "settings.png"), (Page::Notifications, "settings-notify.png"), (Page::Backup, "settings-backup.png")] {
+        for (page, name) in [(Page::Language, "settings.png"), (Page::Notifications, "settings-notify.png"), (Page::Vault, "settings-vault.png"), (Page::Backup, "settings-backup.png")] {
             let ctx = fluxos_egui::new_context();
             let mut app = SettingsApp::new(&ctx);
             i18n::set_lang(lang);
