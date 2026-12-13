@@ -31,4 +31,19 @@ fn main() {
         }
         save(&r, out.join(format!("settings-{}.png", lang.code())));
     }
+    // The backup page after a restore, in Hungarian and German.
+    for lang in [Lang::Hu, Lang::De] {
+        let ctx = fluxos_egui::new_context();
+        let mut app = SettingsApp::new(&ctx);
+        i18n::set_lang(lang);
+        app.page = Page::Backup;
+        fluxos_sdk::sys::test_restore_answer(Some(&format!("{} 2026-12-13\n24\ncalendar,editor\nwriter", if lang == Lang::Hu { "Visszaállítás" } else { "Wiederhergestellt" })));
+        app.start_restore();
+        while app.poll_backup() {}
+        let mut r = Renderer::new(ctx, 1.0);
+        for i in 0..4 {
+            r.render(&mut app, (640, 460), i as f64 * 0.1, vec![], true);
+        }
+        save(&r, out.join(format!("settings-backup-{}.png", lang.code())));
+    }
 }

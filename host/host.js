@@ -24,6 +24,8 @@
 
   const state = {
     fs: null,          // HandleFS | FileListFS
+    downloads: null,   // the computer's Downloads folder (HandleFS, read-only), when attached
+    downloadsSaved: null, // its remembered handle, waiting for the user to allow it again
     system: new Map(), // system/ files (read-only for apps), path → bytes
     grants: { apps: {}, associations: {} }, // system/grants.json
     settings: {},      // system/settings.json (language, zoom…)
@@ -311,6 +313,7 @@
         m.level = permissionLevel(m.permissions || []);
         m.settings = (m.permissions || []).includes(PERM_SETTINGS);
         m.export = (m.permissions || []).includes(PERM_EXPORT);
+        m.backup = (m.permissions || []).includes(PERM_BACKUP);
         m.exts = handledExtensions(m.handles || []);
         const app = { manifest: m, dir };
         if (typeof m.icon === 'string' && /\.(svg|png)$/i.test(m.icon)) {
@@ -385,7 +388,7 @@
     }
 
     const m = app.manifest;
-    const { level, settings, exportOk } = await resolvePermissions(app);
+    const { level, settings, exportOk, backupOk } = await resolvePermissions(app);
     let module, files;
     try {
       const bytes = await state.fs.readFile(`${app.dir}/${m.entry}`);
@@ -400,6 +403,7 @@
     win.level = level;
     win.settings = settings;
     win.export = exportOk;
+    win.backup = backupOk;
     startProcess(win, module, files);
     if (opts.openPath) deliverOpen(win, opts.openPath);
   }
@@ -949,7 +953,7 @@
           }
         }
         const name = paths.length === 1 ? `${baseName(first)}.zip` : `FluxOS-${new Date().toISOString().slice(0, 10)}.zip`;
-        download(name, makeZip(entries));
+        download(name, await makeZip(entries));
       } catch (err) {
         console.warn(`[${win.app.manifest.id}] export failed`, err);
         toast(win, T('A letöltés nem sikerült'), T('{0}: {1}', paths[0], err.message || err));
@@ -972,53 +976,78 @@
     return (c ^ 0xFFFFFFFF) >>> 0;
   }
 
-  /** A zip (stored, UTF-8 names) of [name, bytes] pairs, as a Blob. Up to 4 GB, 65 535 entries. */
-  function makeZip(entries) {
-    const now = new Date();
-    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
-    const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
-    const parts = [];
-    const central = [];
-    let offset = 0;
-    for (const [name, bytes] of entries) {
+  /**
+   * Writes a zip (stored, UTF-8 names) entry by entry into `sink(parts)`, so a large
+   * backup never has to be in memory at once. Up to 4 GB and 65 535 entries (no ZIP64):
+   * beyond that, add() throws an error named 'ZipLimit'.
+   */
+  class ZipWriter {
+    constructor(sink) {
+      this.sink = sink;
+      this.central = [];
+      this.offset = 0;
+      const now = new Date();
+      this.time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+      this.date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    }
+
+    async add(name, bytes) {
       const nameBytes = enc.encode(name);
+      if (this.central.length >= 0xFFFF || this.offset + 30 + nameBytes.length + bytes.length > 0xFFFFFFFF) {
+        const e = new Error('zip limit');
+        e.name = 'ZipLimit';
+        throw e;
+      }
       const crc = crc32(bytes);
       const head = new DataView(new ArrayBuffer(30));
       head.setUint32(0, 0x04034b50, true);
       head.setUint16(4, 20, true);
       head.setUint16(6, 0x0800, true); // UTF-8 names
       head.setUint16(8, 0, true); // stored
-      head.setUint16(10, time, true);
-      head.setUint16(12, date, true);
+      head.setUint16(10, this.time, true);
+      head.setUint16(12, this.date, true);
       head.setUint32(14, crc, true);
       head.setUint32(18, bytes.length, true);
       head.setUint32(22, bytes.length, true);
       head.setUint16(26, nameBytes.length, true);
-      parts.push(head.buffer, nameBytes, bytes);
+      await this.sink([head.buffer, nameBytes, bytes]);
       const c = new DataView(new ArrayBuffer(46));
       c.setUint32(0, 0x02014b50, true);
       c.setUint16(4, 20, true);
       c.setUint16(6, 20, true);
       c.setUint16(8, 0x0800, true);
       c.setUint16(10, 0, true);
-      c.setUint16(12, time, true);
-      c.setUint16(14, date, true);
+      c.setUint16(12, this.time, true);
+      c.setUint16(14, this.date, true);
       c.setUint32(16, crc, true);
       c.setUint32(20, bytes.length, true);
       c.setUint32(24, bytes.length, true);
       c.setUint16(28, nameBytes.length, true);
-      c.setUint32(42, offset, true);
-      central.push(c.buffer, nameBytes);
-      offset += 30 + nameBytes.length + bytes.length;
+      c.setUint32(42, this.offset, true);
+      this.central.push(c.buffer, nameBytes);
+      this.offset += 30 + nameBytes.length + bytes.length;
     }
-    const size = central.reduce((n, b) => n + b.byteLength, 0);
-    const end = new DataView(new ArrayBuffer(22));
-    end.setUint32(0, 0x06054b50, true);
-    end.setUint16(8, entries.length, true);
-    end.setUint16(10, entries.length, true);
-    end.setUint32(12, size, true);
-    end.setUint32(16, offset, true);
-    return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+
+    async finish() {
+      const count = this.central.length / 2;
+      const size = this.central.reduce((n, b) => n + b.byteLength, 0);
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true);
+      end.setUint16(8, count, true);
+      end.setUint16(10, count, true);
+      end.setUint32(12, size, true);
+      end.setUint32(16, this.offset, true);
+      await this.sink([...this.central, end.buffer]);
+    }
+  }
+
+  /** A zip of [name, bytes] pairs, as a Blob (in memory). */
+  async function makeZip(entries) {
+    const parts = [];
+    const z = new ZipWriter(async (p) => { parts.push(...p); });
+    for (const [name, bytes] of entries) await z.add(name, bytes);
+    await z.finish();
+    return new Blob(parts, { type: 'application/zip' });
   }
 
   /** Opens bytes in a new browser tab, or straight in the print dialog. */
@@ -1089,10 +1118,12 @@
   // ABI v2: shared documents (files/), permissions, dialogs, open-with
   // ---------------------------------------------------------------------------
   const ST = { OK: 0, NOT_FOUND: -1, INVALID: -2, DENIED: -3, EXISTS: -4, IO: -5, CANCELLED: -6, READ_ONLY: -7 };
-  const OP = { READ: 1, WRITE: 2, LIST: 3, STAT: 4, MKDIR: 5, MOVE: 6, COPY: 7, TRASH: 8, EMPTY_TRASH: 9, IMPORT: 10 };
+  const OP = { READ: 1, WRITE: 2, LIST: 3, STAT: 4, MKDIR: 5, MOVE: 6, COPY: 7, TRASH: 8, EMPTY_TRASH: 9, IMPORT: 10,
+    ATTACH_DOWNLOADS: 11, DETACH_DOWNLOADS: 12, BACKUP: 13, RESTORE: 14 };
   const LEVELS = ['files:read', 'files:write', 'files:manage']; // index + 1 = level
   const PERM_SETTINGS = 'system:settings';
   const PERM_EXPORT = 'files:export';
+  const PERM_BACKUP = 'system:backup';
   const EV_SETTINGS_CHANGED = 12;
   const TRASH_DIR = '.lomtar';
   const EV_FILES_DONE = 9;
@@ -1108,7 +1139,7 @@
     if (!Array.isArray(perms)) throw new Error(T('a permissions lista kell legyen'));
     let lvl = 0;
     for (const p of perms) {
-      if (p === PERM_SETTINGS || p === PERM_EXPORT) continue;
+      if (p === PERM_SETTINGS || p === PERM_EXPORT || p === PERM_BACKUP) continue;
       const i = LEVELS.indexOf(p);
       if (i < 0) throw new Error(T('ismeretlen engedély: {0}', p));
       lvl = Math.max(lvl, i + 1);
@@ -1134,7 +1165,9 @@
       T('A(z) „{0}” app a FluxOS beállításainak (nyelv, felület mérete) módosítását kéri.', appName(m)));
     const exportOk = m.export && await resolveExtra(m, PERM_EXPORT,
       T('A(z) „{0}” app fájlokat szeretne kiadni a gépre: letöltésként, vagy megnyitva és nyomtatva a böngészőben.', appName(m)));
-    return { level, settings: !!settings, exportOk: !!exportOk };
+    const backupOk = m.backup && await resolveExtra(m, PERM_BACKUP,
+      T('A(z) „{0}” app biztonsági mentést szeretne készíteni a teljes FluxOS-mappáról (dokumentumok és appadatok), és vissza is állíthatna egy mentést új mappába.', appName(m)));
+    return { level, settings: !!settings, exportOk: !!exportOk, backupOk: !!backupOk };
   }
 
   /** A permission beyond the files: level (asked once, remembered on "Engedélyezem"). */
@@ -1229,6 +1262,15 @@
   }
   const inTrash = (p) => p === TRASH_DIR || p.startsWith(TRASH_DIR + '/');
   const full = (p) => (p ? `files/${p}` : 'files');
+  /** The computer's Downloads folder, attached read-only (Z1b): "@downloads/…" paths. */
+  const DOWNLOADS = '@downloads';
+  const isDownloads = (p) => p === DOWNLOADS || p.startsWith(DOWNLOADS + '/');
+  /** [backend, path in it] for a shared path: files/ on the drive, or the attached Downloads folder. */
+  function vol(p) {
+    if (!isDownloads(p)) return [state.fs, full(p)];
+    if (!state.downloads) throw new FsError(ST.NOT_FOUND);
+    return [state.downloads, p.slice(DOWNLOADS.length + 1)];
+  }
   const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
   const extOf = (p) => { const n = baseName(p); const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
 
@@ -1255,17 +1297,19 @@
   }
 
   async function exists(p) {
-    try { await state.fs.stat(full(p)); return true; } catch { return false; }
+    try { const [fs, fp] = vol(p); await fs.stat(fp); return true; } catch { return false; }
   }
 
+  /** Copies into files/; the source may be in the attached Downloads folder. */
   async function copyTree(from, to) {
-    const st = await state.fs.stat(full(from));
+    const [fs, fp] = vol(from);
+    const st = await fs.stat(fp);
     if (st.kind === 'file') {
-      await state.fs.writeFile(full(to), await state.fs.readFile(full(from)));
+      await state.fs.writeFile(full(to), await fs.readFile(fp));
       return;
     }
     await state.fs.mkdir(full(to));
-    for (const e of await state.fs.entries(full(from))) await copyTree(`${from}/${e.name}`, `${to}/${e.name}`);
+    for (const e of await fs.entries(fp)) await copyTree(`${from}/${e.name}`, `${to}/${e.name}`);
   }
 
   function listing(entries) {
@@ -1299,6 +1343,10 @@
   async function runOp(win, op, rawA, b) {
     if (op === OP.EMPTY_TRASH) return emptyTrash(win);
     if (op === OP.IMPORT) return importDrop(win, rawA, b);
+    if (op === OP.ATTACH_DOWNLOADS) return attachDownloads(win);
+    if (op === OP.DETACH_DOWNLOADS) return detachDownloads(win);
+    if (op === OP.BACKUP) return createBackup(win);
+    if (op === OP.RESTORE) return restoreBackup(win);
     const a = sharedPath(rawA, op === OP.LIST);
     if (a === null) throw new FsError(ST.INVALID);
     const mutating = [OP.WRITE, OP.MKDIR, OP.MOVE, OP.COPY, OP.TRASH].includes(op);
@@ -1321,21 +1369,28 @@
       default: throw new FsError(ST.INVALID);
     }
     if (mutating && !state.fs.writable) throw new FsError(ST.READ_ONLY);
+    // The Downloads folder is read-only: things can be copied out of it, nothing else.
+    if (mutating && ((op !== OP.COPY && isDownloads(a)) || (to !== null && isDownloads(to)))) throw new FsError(ST.READ_ONLY);
+    if (op === OP.COPY && a === DOWNLOADS) throw new FsError(ST.INVALID);
 
     let out = new Uint8Array();
     switch (op) {
-      case OP.READ:
-        out = await state.fs.readFile(full(a));
+      case OP.READ: {
+        const [fs, fp] = vol(a);
+        out = await fs.readFile(fp);
         break;
+      }
       case OP.STAT: {
-        const st = await state.fs.stat(full(a));
+        const [fs, fp] = vol(a);
+        const st = await fs.stat(fp);
         out = enc.encode(listing([{ name: baseName(a), ...st }]));
         break;
       }
       case OP.LIST: {
         let entries;
         try {
-          entries = await state.fs.entries(full(a));
+          const [fs, fp] = vol(a);
+          entries = await fs.entries(fp);
         } catch (e) {
           if (a || statusOf(e) !== ST.NOT_FOUND) throw e;
           entries = []; // files/ does not exist yet: an empty root
@@ -1376,6 +1431,258 @@
     return out;
   }
 
+  /** Asks the user to attach the computer's Downloads folder (read-only); answers with its name. */
+  async function attachDownloads(win) {
+    if (win.level < 1) throw new FsError(ST.DENIED);
+    if (!('showDirectoryPicker' in window)) throw new FsError(ST.IO);
+    const saved = state.downloadsSaved;
+    const answer = await window.FluxDialogs.confirm({
+      title: T('Letöltések mappa'),
+      message: saved
+        ? T('A FluxOS újra hozzáférést kér a(z) „{0}” mappához. Csak olvassa, nem módosít benne semmit.', saved.name)
+        : T('A böngésző mappaválasztója nyílik meg: válaszd a gép Letöltések mappáját. A FluxOS csak olvassa, nem módosít benne semmit.'),
+      buttons: [
+        { label: T('Mégse'), value: 'no' },
+        ...(saved ? [{ label: T('Másik mappa…'), value: 'pick' }] : []),
+        { label: saved ? T('Engedélyezem') : T('Kiválasztás…'), value: saved ? 'again' : 'pick', primary: true },
+      ],
+      cancelValue: 'no',
+    });
+    if (answer === 'no') throw new FsError(ST.CANCELLED);
+    let handle = null;
+    try {
+      if (answer === 'again' && (await saved.requestPermission({ mode: 'read' })) === 'granted') handle = saved;
+      if (!handle) handle = await window.showDirectoryPicker({ id: 'fluxos-downloads', startIn: 'downloads', mode: 'read' });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new FsError(ST.CANCELLED);
+      throw e;
+    }
+    useDownloads(handle);
+    await idb.set('downloads', handle).catch(() => {});
+    notifyFilesChanged();
+    return enc.encode(handle.name);
+  }
+
+  async function detachDownloads(win) {
+    if (win.level < 1) throw new FsError(ST.DENIED);
+    state.downloads = null;
+    state.downloadsSaved = null;
+    await idb.set('downloads', null).catch(() => {});
+    notifyFilesChanged();
+    return new Uint8Array();
+  }
+
+  function useDownloads(handle) {
+    const fs = new HandleFS(handle);
+    fs.writable = false;
+    state.downloads = fs;
+    state.downloadsSaved = null;
+  }
+
+  /** At start: the remembered Downloads folder, if the browser still allows reading it. */
+  async function restoreDownloads() {
+    try {
+      const h = await idb.get('downloads');
+      if (!h || !h.queryPermission) return;
+      if ((await h.queryPermission({ mode: 'read' })) === 'granted') useDownloads(h);
+      else state.downloadsSaved = h;
+    } catch (e) {
+      console.warn('[fluxos] Downloads folder not restored', e);
+    }
+  }
+
+  // --- Backup and restore (system:backup, Z1c) --------------------------------
+  const BACKUP_INFO = 'FluxOS-backup.txt';
+
+  /** Every file under a drive folder, as paths from the drive's root (`skip` leaves out a top folder). */
+  async function driveFiles(root, skip = null) {
+    const out = [];
+    const walk = async (dir) => {
+      for (const e of await state.fs.list(dir).catch(() => [])) {
+        const p = `${dir}/${e.name}`;
+        if (skip && p === `${root}/${skip}`) continue;
+        if (e.kind === 'directory') await walk(p);
+        else out.push(p);
+      }
+    };
+    await walk(root);
+    return out;
+  }
+
+  /** Asks where to save, then streams files/ (without the bin) and data/ into a zip there. */
+  async function createBackup(win) {
+    if (!win.backup) throw new FsError(ST.DENIED);
+    const day = new Date().toISOString().slice(0, 10);
+    const name = `FluxOS-${T('mentés')}-${day}.zip`;
+    const answer = await window.FluxDialogs.confirm({
+      title: T('Biztonsági mentés'),
+      message: T('A FluxOS a dokumentumaidat és az appok adatait egy zip-fájlba menti a gépre (a lomtár nélkül). A következő ablakban válaszd ki, hová kerüljön.'),
+      buttons: [{ label: T('Mégse'), value: 'no' }, { label: T('Mentés helye…'), value: 'go', primary: true }],
+      cancelValue: 'no',
+    });
+    if (answer !== 'go') throw new FsError(ST.CANCELLED);
+    let sink, close, savedAs = name;
+    const parts = [];
+    if ('showSaveFilePicker' in window) {
+      let handle;
+      try {
+        handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }] });
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw new FsError(ST.CANCELLED);
+        throw e;
+      }
+      const w = await handle.createWritable();
+      savedAs = handle.name;
+      sink = async (p) => { for (const x of p) await w.write(x); };
+      close = async (ok) => { if (ok) await w.close(); else await w.abort(); };
+    } else {
+      sink = async (p) => { parts.push(...p); };
+      close = async (ok) => { if (ok) download(name, new Blob(parts, { type: 'application/zip' })); };
+    }
+    const z = new ZipWriter(sink);
+    let count = 0;
+    let bytes = 0;
+    try {
+      await z.add(BACKUP_INFO, enc.encode(`FluxOS backup
+date: ${new Date().toISOString()}
+folder: ${state.fs.name || ''}
+`));
+      const paths = [...await driveFiles('files', TRASH_DIR), ...await driveFiles('data')];
+      for (const p of paths) {
+        const b = await state.fs.readFile(p);
+        await z.add(p, b);
+        count += 1;
+        bytes += b.length;
+      }
+      await z.finish();
+      await close(true);
+    } catch (e) {
+      await close(false).catch(() => {});
+      if (e && e.name === 'ZipLimit') {
+        toast(win, T('A mentés nem sikerült'), T('A mentés legfeljebb 4 GB és 65 535 fájl lehet.'));
+        throw new FsError(ST.IO);
+      }
+      throw e;
+    }
+    return enc.encode(`${savedAs}\n${count}\n${bytes}`);
+  }
+
+  /** The user picks a zip file: the browser's file picker, or a file input where that is missing. */
+  async function pickZip() {
+    if ('showOpenFilePicker' in window) {
+      try {
+        const [h] = await window.showOpenFilePicker({ types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }] });
+        return await h.getFile();
+      } catch (e) {
+        if (e && e.name === 'AbortError') return null;
+        throw e;
+      }
+    }
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.zip,application/zip';
+      input.addEventListener('change', () => resolve(input.files[0] || null));
+      input.addEventListener('cancel', () => resolve(null));
+      input.click();
+    });
+  }
+
+  /** The entries of a zip file (read from its central directory, without loading the whole file). */
+  async function zipEntries(file) {
+    const tailStart = Math.max(0, file.size - 65557);
+    const tail = new DataView(await file.slice(tailStart).arrayBuffer());
+    let eocd = -1;
+    for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new FsError(ST.INVALID);
+    const count = tail.getUint16(eocd + 10, true);
+    const cdSize = tail.getUint32(eocd + 12, true);
+    const cdOffset = tail.getUint32(eocd + 16, true);
+    if (cdOffset === 0xFFFFFFFF || count === 0xFFFF) throw new FsError(ST.INVALID); // ZIP64
+    const cd = new DataView(await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
+    const out = [];
+    let i = 0;
+    for (let k = 0; k < count && i + 46 <= cd.byteLength; k++) {
+      if (cd.getUint32(i, true) !== 0x02014b50) throw new FsError(ST.INVALID);
+      const method = cd.getUint16(i + 10, true);
+      const csize = cd.getUint32(i + 20, true);
+      const n = cd.getUint16(i + 28, true);
+      const extra = cd.getUint16(i + 30, true);
+      const comment = cd.getUint16(i + 32, true);
+      const offset = cd.getUint32(i + 42, true);
+      const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + i + 46, n));
+      out.push({ name, method, csize, offset });
+      i += 46 + n + extra + comment;
+    }
+    return out;
+  }
+
+  /** One entry's bytes (stored or deflated); null for other compression methods. */
+  async function zipEntryBytes(file, e) {
+    const h = new DataView(await file.slice(e.offset, e.offset + 30).arrayBuffer());
+    if (h.getUint32(0, true) !== 0x04034b50) throw new FsError(ST.INVALID);
+    const start = e.offset + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+    const data = file.slice(start, start + e.csize);
+    if (e.method === 0) return new Uint8Array(await data.arrayBuffer());
+    if (e.method === 8 && 'DecompressionStream' in window) {
+      return new Uint8Array(await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    }
+    return null;
+  }
+
+  /**
+   * Restores a backup without overwriting anything: its documents go into a new folder
+   * ("Visszaállítás <date>"); an app's data only where that app has none yet and is not
+   * running. Answers "folder\nfiles\nrestored apps\nskipped apps" (apps comma-separated).
+   */
+  async function restoreBackup(win) {
+    if (!win.backup) throw new FsError(ST.DENIED);
+    if (!state.fs.writable) throw new FsError(ST.READ_ONLY);
+    const day = new Date().toISOString().slice(0, 10);
+    const taken = new Set((await state.fs.list('files')).map((e) => e.name));
+    let folder = T('Visszaállítás {0}', day);
+    for (let k = 2; taken.has(folder); k++) folder = `${T('Visszaállítás {0}', day)} (${k})`;
+    const answer = await window.FluxDialogs.confirm({
+      title: T('Visszaállítás mentésből'),
+      message: T('Válaszd ki a mentés zip-fájlját. A FluxOS semmit sem ír felül: a dokumentumok egy új, „{0}” nevű mappába kerülnek, az appok adatai pedig csak azoknál az appoknál töltődnek vissza, amelyeknek még nincsenek adataik.', folder),
+      buttons: [{ label: T('Mégse'), value: 'no' }, { label: T('Fájl kiválasztása…'), value: 'go', primary: true }],
+      cancelValue: 'no',
+    });
+    if (answer !== 'go') throw new FsError(ST.CANCELLED);
+    const file = await pickZip();
+    if (!file) throw new FsError(ST.CANCELLED);
+    const entries = (await zipEntries(file)).filter((e) => !e.name.endsWith('/'));
+    const ok = (p) => p.split('/').every((x) => x !== '' && x !== '.' && x !== '..') && !p.includes('\\');
+    const docs = entries.filter((e) => e.name.startsWith('files/') && ok(e.name));
+    const data = entries.filter((e) => /^data\/[a-z0-9][a-z0-9_-]*\//.test(e.name) && ok(e.name));
+    if (!docs.length && !data.length) {
+      toast(win, T('A visszaállítás nem sikerült'), T('Ez nem FluxOS-mentés: nincs benne files/ vagy data/ mappa.'));
+      throw new FsError(ST.INVALID);
+    }
+    let files = 0;
+    for (const e of docs) {
+      const b = await zipEntryBytes(file, e);
+      if (!b) continue;
+      await state.fs.writeFile(`files/${folder}/${e.name.slice('files/'.length)}`, b);
+      files += 1;
+    }
+    const apps = [...new Set(data.map((e) => e.name.split('/')[1]))];
+    const restored = [];
+    const skipped = [];
+    for (const app of apps) {
+      const running = state.windows.some((w) => w.app.manifest.id === app);
+      const existing = await state.fs.list(`data/${app}`).catch(() => []);
+      if (running || existing.length) { skipped.push(app); continue; }
+      for (const e of data.filter((x) => x.name.split('/')[1] === app)) {
+        const b = await zipEntryBytes(file, e);
+        if (b) await state.fs.writeFile(e.name, b);
+      }
+      restored.push(app);
+    }
+    notifyFilesChanged();
+    return enc.encode(`${folder}\n${files}\n${restored.join(',')}\n${skipped.join(',')}`);
+  }
+
   /** Writes a drop into a files/ folder; taken names get " (2)", " (3)"… */
   async function importDrop(win, rawDir, b) {
     const dir = sharedPath(rawDir, true);
@@ -1398,7 +1705,8 @@
         const dot = top.lastIndexOf('.');
         const [stem, ext] = dot > 0 ? [top.slice(0, dot), top.slice(dot)] : [top, ''];
         let cand = join(top);
-        for (let k = 2; await exists(cand); k++) cand = join(`${stem} (${k})${ext}`);
+        // "@downloads" at the root is the Downloads folder's name: a dropped folder called so gets "(2)".
+        for (let k = 2; isDownloads(cand) || await exists(cand); k++) cand = join(`${stem} (${k})${ext}`);
         renamed.set(top, cand);
         written.push(cand);
       }
@@ -1445,6 +1753,10 @@
 
   /** Lists a folder for the host's own file dialogs (trash hidden). */
   async function dialogList(dir) {
+    if (isDownloads(dir)) {
+      const [fs, fp] = vol(dir);
+      return fs.entries(fp);
+    }
     const entries = await state.fs.entries(full(dir)).catch((e) => {
       if (!dir && statusOf(e) === ST.NOT_FOUND) return []; // no files/ yet
       throw e;
@@ -1457,8 +1769,11 @@
     return {
       list: dialogList,
       exists,
+      // Places to pick from: the Downloads folder too when attached (only for opening: it is read-only).
+      roots: [{ label: T('Dokumentumok'), path: '' },
+        ...(state.downloads && extra.mode === 'open' ? [{ label: T('Letöltések'), path: DOWNLOADS }] : [])],
       mkdir: async (p) => {
-        if (!state.fs.writable) throw new Error(T('csak olvasható mód'));
+        if (!state.fs.writable || isDownloads(p)) throw new Error(T('csak olvasható mód'));
         await state.fs.mkdir(full(p));
         notifyFilesChanged();
       },
@@ -1628,6 +1943,7 @@
 
   async function mount(fs) {
     state.fs = fs;
+    await restoreDownloads();
     $('mount').hidden = true;
     document.title = `FluxOS — ${fs.name}`;
     updateSync();
@@ -1644,7 +1960,7 @@
     const note = $('mount-note');
     if (!('showDirectoryPicker' in window)) {
       $('btn-open').hidden = true;
-      note.textContent = T('Ez a böngésző nem tud mappát írásra megnyitni, ezért csak olvasható módban fut (a változások nem mentődnek). Írható módhoz Chrome vagy Edge kell.');
+      note.textContent = T('Ez a böngésző nem tud mappát írásra megnyitni, ezért csak olvasható módban fut (a változások nem mentődnek). Írható módhoz Chrome, Edge, Chromium vagy más Chromium-alapú böngésző kell (a Brave-ben ez külön kapcsolóval kapcsolható be).');
     }
 
     $('btn-open').addEventListener('click', async () => {

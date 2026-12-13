@@ -17,6 +17,19 @@ pub const PREVIEW_MAX_BYTES: u64 = 8 * 1024 * 1024;
 pub enum Place {
     Documents,
     Trash,
+    /// The computer's Downloads folder, attached read-only ("@downloads/…").
+    Downloads,
+}
+
+/// Which place a folder path is in.
+pub fn place_of(dir: &str) -> Place {
+    if dir == TRASH || dir.starts_with(".lomtar/") {
+        Place::Trash
+    } else if files::in_downloads(dir) {
+        Place::Downloads
+    } else {
+        Place::Documents
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +93,10 @@ pub struct Model {
     pub sort: (SortKey, bool),
     pub clipboard: Option<Clip>,
     pub status: String,
+    /// The Downloads place is shown but no folder is attached (or the browser no longer allows it).
+    pub downloads_missing: bool,
+    /// The attach request in flight.
+    attaching: Option<Pending<String>>,
     pub busy: bool,
     pub preview: Option<Preview>,
     back: Vec<String>,
@@ -160,6 +177,8 @@ impl Model {
             sort: (SortKey::Name, true),
             clipboard: None,
             status: String::new(),
+            downloads_missing: false,
+            attaching: None,
             busy: false,
             preview: None,
             back: Vec::new(),
@@ -192,12 +211,16 @@ impl Model {
     }
 
     pub fn open_place(&mut self, place: Place) {
-        if self.place == place && (place == Place::Trash || self.dir.is_empty()) {
+        if self.place == place && (place != Place::Documents || self.dir.is_empty()) && place != Place::Downloads {
             return;
         }
         self.back.push(self.dir.clone());
         self.place = place;
-        self.dir = if place == Place::Trash { TRASH.into() } else { String::new() };
+        self.dir = match place {
+            Place::Trash => TRASH.into(),
+            Place::Downloads => files::DOWNLOADS.into(),
+            Place::Documents => String::new(),
+        };
         self.after_navigate();
     }
 
@@ -207,12 +230,12 @@ impl Model {
         }
         self.back.push(self.dir.clone());
         self.dir = dir.to_string();
-        self.place = if dir == TRASH || dir.starts_with(".lomtar/") { Place::Trash } else { Place::Documents };
+        self.place = place_of(dir);
         self.after_navigate();
     }
 
     pub fn up(&mut self) {
-        if !self.dir.is_empty() && self.dir != TRASH {
+        if !self.dir.is_empty() && self.dir != TRASH && self.dir != files::DOWNLOADS {
             let p = parent(&self.dir).to_string();
             self.navigate(&p);
         }
@@ -221,7 +244,7 @@ impl Model {
     pub fn go_back(&mut self) {
         if let Some(d) = self.back.pop() {
             self.dir = d;
-            self.place = if self.dir == TRASH { Place::Trash } else { Place::Documents };
+            self.place = place_of(&self.dir);
             self.after_navigate();
         }
     }
@@ -242,9 +265,14 @@ impl Model {
         if self.place == Place::Trash {
             return vec![(t("Lomtár").into(), TRASH.into())];
         }
-        let mut v = vec![(t("Dokumentumok").to_string(), String::new())];
-        let mut acc = String::new();
-        for part in self.dir.split('/').filter(|p| !p.is_empty()) {
+        let (root, rest) = if self.place == Place::Downloads {
+            ((t("Letöltések").to_string(), files::DOWNLOADS.to_string()), self.dir.strip_prefix(files::DOWNLOADS).unwrap_or("").to_string())
+        } else {
+            ((t("Dokumentumok").to_string(), String::new()), self.dir.clone())
+        };
+        let mut v = vec![root.clone()];
+        let mut acc = root.1;
+        for part in rest.split('/').filter(|p| !p.is_empty()) {
             acc = join(&acc, part);
             v.push((part.to_string(), acc.clone()));
         }
@@ -294,6 +322,9 @@ impl Model {
     }
 
     pub fn mkdir(&mut self, name: &str) -> Result<(), &'static str> {
+        if self.place == Place::Downloads {
+            return Err(t("A Letöltések mappa csak olvasható."));
+        }
         let name = valid_name(name)?;
         if self.names().contains(name) {
             return Err(t("Már van ilyen nevű elem."));
@@ -304,6 +335,9 @@ impl Model {
     }
 
     pub fn rename(&mut self, old: &str, new: &str) -> Result<(), &'static str> {
+        if self.place == Place::Downloads {
+            return Err(t("A Letöltések mappa csak olvasható."));
+        }
         let new = valid_name(new)?;
         if new == old {
             return Ok(());
@@ -321,6 +355,10 @@ impl Model {
         if self.place == Place::Trash || self.selected.is_empty() {
             return;
         }
+        if cut && self.place == Place::Downloads {
+            self.status = t("A Letöltések mappa csak olvasható: innen csak másolni lehet.").into();
+            return;
+        }
         let n = self.selected.len();
         self.clipboard = Some(Clip { paths: self.selected_paths(), cut });
         self.status = tf("{0} elem a vágólapon ({1})", &[&n, &(if cut { t("kivágás") } else { t("másolás") })]);
@@ -329,6 +367,10 @@ impl Model {
     pub fn paste(&mut self) {
         let Some(clip) = self.clipboard.clone() else { return };
         if self.place == Place::Trash {
+            return;
+        }
+        if self.place == Place::Downloads {
+            self.status = t("A Letöltések mappa csak olvasható: a Dokumentumok közé illeszd be.").into();
             return;
         }
         let mut taken = self.names();
@@ -356,7 +398,7 @@ impl Model {
     }
 
     pub fn trash_selection(&mut self) {
-        if self.place == Place::Trash {
+        if self.place != Place::Documents {
             return;
         }
         for path in self.selected_paths() {
@@ -414,6 +456,24 @@ impl Model {
                 self.update_preview_target();
             }
             Err(err) => self.status = format!("{}: {}", e.name, err.text()),
+        }
+    }
+
+    // --- the computer's Downloads folder (read-only) --------------------------
+
+    /// Asks the host to attach the Downloads folder (a dialog, then the browser's folder picker).
+    pub fn attach_downloads(&mut self) {
+        if self.attaching.is_none() {
+            self.attaching = Some(files::attach_downloads());
+        }
+    }
+
+    /// Forgets the attached folder; nothing in it changes.
+    pub fn detach_downloads(&mut self) {
+        self.job(t("Letöltések mappa leválasztása").into(), files::detach_downloads());
+        if self.place == Place::Downloads {
+            self.dir = files::DOWNLOADS.into();
+            self.after_navigate();
         }
     }
 
@@ -483,10 +543,28 @@ impl Model {
         if files::take_changed() && self.jobs.is_empty() {
             self.refresh();
         }
+        if let Some(r) = self.attaching.as_mut().and_then(Pending::poll) {
+            self.attaching = None;
+            changed = true;
+            match r {
+                Ok(name) => {
+                    self.status = tf("Csatolva: {0} (csak olvasható)", &[&name]);
+                    self.downloads_missing = false;
+                    self.open_place(Place::Downloads);
+                    self.refresh();
+                }
+                Err(Error::Cancelled) => {}
+                Err(e) => self.status = tf("A mappa nem csatolható: {0}", &[&e.text()]),
+            }
+        }
         // Files dropped from the computer go into the folder shown.
         for d in files::take_drops() {
             if self.place == Place::Trash {
                 self.status = t("A lomtárba nem lehet fájlt behúzni.").into();
+                continue;
+            }
+            if self.place == Place::Downloads {
+                self.status = t("A Letöltések mappa csak olvasható: a Dokumentumok közé húzd a fájlokat.").into();
                 continue;
             }
             self.status = tf("Bemásolás: {0} elem…", &[&d.count]);
@@ -502,6 +580,9 @@ impl Model {
                 if for_dir == self.dir {
                     match r {
                         Ok(mut entries) => {
+                            if for_dir == files::DOWNLOADS {
+                                self.downloads_missing = false;
+                            }
                             if for_dir.is_empty() {
                                 entries.retain(|e| e.name != TRASH);
                             }
@@ -511,6 +592,11 @@ impl Model {
                             self.selected.retain(|n| names.contains(n));
                         }
                         Err(Error::NotFound) if self.place == Place::Trash => self.entries.clear(),
+                        // Not attached (or no longer allowed): the place offers to attach it.
+                        Err(Error::NotFound) if for_dir == files::DOWNLOADS => {
+                            self.entries.clear();
+                            self.downloads_missing = true;
+                        }
                         Err(e) => {
                             self.entries.clear();
                             self.status = tf("A mappa nem olvasható: {0}", &[&e.text()]);
@@ -592,7 +678,7 @@ impl Model {
             self.refresh_after_jobs = false;
             self.refresh();
         }
-        self.busy = has_file_jobs || self.listing.is_some();
+        self.busy = has_file_jobs || self.listing.is_some() || self.attaching.is_some();
         changed
     }
 

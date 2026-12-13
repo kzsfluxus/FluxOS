@@ -102,6 +102,8 @@ impl FileManager {
             Place::Trash => t("Lomtár").to_string(),
             Place::Documents if self.model.dir.is_empty() => t("Dokumentumok").to_string(),
             Place::Documents => base_name(&self.model.dir).to_string(),
+            Place::Downloads if self.model.dir == fluxos_egui::files::DOWNLOADS => t("Letöltések").to_string(),
+            Place::Downloads => base_name(&self.model.dir).to_string(),
         };
         let t = tf("Fájlkezelő — {0}", &[&where_]);
         if t != self.last_title {
@@ -168,7 +170,7 @@ impl FileManager {
             if ui.add_enabled(self.model.can_go_back(), egui::Button::new("◀")).on_hover_text(t("Vissza")).clicked() {
                 self.model.go_back();
             }
-            let can_up = !self.model.dir.is_empty() && self.model.dir != TRASH;
+            let can_up = !self.model.dir.is_empty() && self.model.dir != TRASH && self.model.dir != fluxos_egui::files::DOWNLOADS;
             if ui.add_enabled(can_up, egui::Button::new("↑")).on_hover_text(t("Fel (Backspace)")).clicked() {
                 self.model.up();
             }
@@ -193,6 +195,25 @@ impl FileManager {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let sel = self.model.selected.len();
+            if self.model.place == Place::Downloads {
+                if self.model.downloads_missing {
+                    if ui.button(t("Csatolás…")).clicked() {
+                        self.model.attach_downloads();
+                    }
+                    return;
+                }
+                if ui.add_enabled(sel > 0, egui::Button::new(t("Másolás"))).on_hover_text(t("Ctrl+C, aztán a Dokumentumok egy mappájában Ctrl+V")).clicked() {
+                    self.copy(ui.ctx(), false);
+                }
+                ui.separator();
+                ui.label(RichText::new(t("csak olvasható")).color(palette::MUTED));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(t("Leválasztás")).on_hover_text(t("A FluxOS elfelejti a mappát; a mappában semmi sem változik")).clicked() {
+                        self.model.detach_downloads();
+                    }
+                });
+                return;
+            }
             if self.model.place == Place::Trash {
                 if ui.add_enabled(sel > 0, egui::Button::new(t("Visszaállítás"))).clicked() {
                     self.model.restore_selection();
@@ -237,8 +258,13 @@ impl FileManager {
             if ui.add(egui::Button::selectable(docs, t("Dokumentumok"))).clicked() {
                 self.model.open_place(Place::Documents);
             }
-            if ui.add(egui::Button::selectable(!docs, t("Lomtár"))).clicked() {
+            if ui.add(egui::Button::selectable(self.model.place == Place::Trash, t("Lomtár"))).clicked() {
                 self.model.open_place(Place::Trash);
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new(t("A gépen")).color(palette::MUTED).small());
+            if ui.add(egui::Button::selectable(self.model.place == Place::Downloads, t("Letöltések"))).on_hover_text(t("A gép Letöltések mappája, csak olvasható")).clicked() {
+                self.model.open_place(Place::Downloads);
             }
         });
     }
@@ -261,6 +287,19 @@ impl FileManager {
             if self.model.place == Place::Trash {
                 if ui.button(t("Visszaállítás")).clicked() {
                     self.model.restore_selection();
+                    ui.close();
+                }
+                return;
+            }
+            if self.model.place == Place::Downloads {
+                if ui.button(t("Megnyitás")).clicked() {
+                    if let Some(n) = self.model.selected.iter().next().cloned() {
+                        self.model.activate(&n);
+                    }
+                    ui.close();
+                }
+                if ui.button(t("Másolás")).clicked() {
+                    self.copy(ui.ctx(), false);
                     ui.close();
                 }
                 return;
@@ -384,7 +423,7 @@ impl FileManager {
         let when = format_time(e.modified_ms);
         let info = if when.is_empty() { format_size(e.size) } else { format!("{} · {when}", format_size(e.size)) };
         ui.label(RichText::new(info).color(palette::MUTED));
-        if self.model.place == Place::Documents {
+        if self.model.place != Place::Trash {
             ui.horizontal(|ui| {
                 if ui.button(t("Megnyitás")).clicked() {
                     self.model.activate(&e.name);
@@ -519,9 +558,24 @@ impl EguiApp for FileManager {
             egui::Panel::right("fm-preview").resizable(true).default_size(280.0).show(ui, |ui| self.preview_pane(ui));
         }
         egui::CentralPanel::default_margins().show(ui, |ui| {
-            if self.model.entries.is_empty() && !self.model.busy {
+            if self.model.place == Place::Downloads && self.model.downloads_missing {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() / 3.0);
+                    ui.label(RichText::new(t("A gép Letöltések mappája nincs csatolva.")).strong());
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t("Csatold, és az internetről letöltött fájlokat itt is látod. A FluxOS csak olvassa a mappát: innen megnyithatod a fájlokat, vagy átmásolhatod őket a Dokumentumok közé.")).color(palette::MUTED));
+                    ui.add_space(10.0);
+                    if ui.add(theme::primary_button(t("Csatolás…"))).clicked() {
+                        self.model.attach_downloads();
+                    }
+                });
+            } else if self.model.entries.is_empty() && !self.model.busy {
                 ui.centered_and_justified(|ui| {
-                    let msg = if self.model.place == Place::Trash { t("A lomtár üres.") } else { t("Ez a mappa üres. Húzz ide fájlokat a gépről.") };
+                    let msg = match self.model.place {
+                        Place::Trash => t("A lomtár üres."),
+                        Place::Downloads => t("Ez a mappa üres."),
+                        Place::Documents => t("Ez a mappa üres. Húzz ide fájlokat a gépről."),
+                    };
                     ui.label(RichText::new(msg).color(palette::MUTED));
                 });
             } else {
@@ -567,6 +621,44 @@ mod tests {
         assert_eq!(fluxos_egui::sys::test_shown(), [("application/pdf".to_string(), false, 8)]);
         assert_eq!(Model::browser_kind("kép.JPG"), Some(fluxos_egui::files::Shown::Jpeg));
         assert_eq!(Model::browser_kind("táblázat.xlsx"), None);
+    }
+
+    #[test]
+    fn downloads_place_attaches_and_copies_out() {
+        use fluxos_egui::sys;
+        let run = |m: &mut Model| {
+            for _ in 0..6 {
+                m.update();
+            }
+        };
+        sys::test_put_shared("@downloads/tanterv.pdf", b"%PDF-1.7");
+        sys::test_downloads_attached(false);
+        let mut m = Model::new();
+        m.open_place(Place::Downloads);
+        run(&mut m);
+        assert!(m.downloads_missing, "nothing attached: the place offers to attach");
+        assert_eq!(m.crumbs()[0].1, "@downloads");
+        sys::test_downloads_answer(0);
+        m.attach_downloads();
+        run(&mut m);
+        assert!(!m.downloads_missing);
+        assert_eq!(m.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["tanterv.pdf"]);
+        assert!(m.mkdir("új").is_err(), "read-only");
+        m.click("tanterv.pdf", false);
+        m.copy_selection(true);
+        assert!(m.clipboard.is_none(), "nothing can be cut out of it");
+        m.copy_selection(false);
+        m.open_place(Place::Documents);
+        run(&mut m);
+        m.paste();
+        run(&mut m);
+        assert_eq!(sys::test_get_shared("tanterv.pdf").as_deref(), Some(&b"%PDF-1.7"[..]), "copied into Documents");
+        assert!(sys::test_get_shared("@downloads/tanterv.pdf").is_some(), "the original stays");
+        m.open_place(Place::Downloads);
+        run(&mut m);
+        m.detach_downloads();
+        run(&mut m);
+        assert!(m.downloads_missing);
     }
 
     #[test]

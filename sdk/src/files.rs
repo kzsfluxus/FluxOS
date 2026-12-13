@@ -237,6 +237,71 @@ pub fn empty_trash() -> Pending<()> {
     request(9, "", &[], unit)
 }
 
+/// The computer's Downloads folder, when attached: its paths start with this
+/// (`"@downloads/report.pdf"`). Read-only: files can be read, listed and copied out.
+pub const DOWNLOADS: &str = "@downloads";
+
+/// Whether a path is in the attached Downloads folder.
+pub fn in_downloads(path: &str) -> bool {
+    path == DOWNLOADS || path.starts_with("@downloads/")
+}
+
+/// Asks the user (in a host dialog, then the browser's folder picker) to attach the
+/// computer's Downloads folder, read-only. Yields the folder's name; `Cancelled` if
+/// the user said no. Listing `DOWNLOADS` answers `NotFound` while nothing is attached.
+pub fn attach_downloads() -> Pending<String> {
+    request(11, "", &[], text)
+}
+
+/// Forgets the attached Downloads folder (nothing in it changes).
+pub fn detach_downloads() -> Pending<()> {
+    request(12, "", &[], unit)
+}
+
+/// A finished backup: the zip file's name, and how many files (and bytes) went in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Backup {
+    pub file: String,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// A finished restore: the new folder the documents went into, how many files, and which
+/// apps got their data back (and which were left alone, having data already or running).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restore {
+    pub folder: String,
+    pub files: u64,
+    pub apps: Vec<String>,
+    pub skipped_apps: Vec<String>,
+}
+
+fn backup_result(d: Vec<u8>) -> Backup {
+    let t = String::from_utf8_lossy(&d);
+    let mut l = t.split('\n');
+    Backup { file: l.next().unwrap_or("").into(), files: l.next().and_then(|x| x.parse().ok()).unwrap_or(0), bytes: l.next().and_then(|x| x.parse().ok()).unwrap_or(0) }
+}
+
+fn restore_result(d: Vec<u8>) -> Restore {
+    let t = String::from_utf8_lossy(&d);
+    let mut l = t.split('\n');
+    let list = |x: Option<&str>| x.unwrap_or("").split(',').filter(|a| !a.is_empty()).map(String::from).collect();
+    Restore { folder: l.next().unwrap_or("").into(), files: l.next().and_then(|x| x.parse().ok()).unwrap_or(0), apps: list(l.next()), skipped_apps: list(l.next()) }
+}
+
+/// Backs up the whole FluxOS folder (documents without the bin, and every app's data)
+/// into a zip on the computer (`system:backup`). The host asks the user first, then
+/// where to save; `Cancelled` if they say no.
+pub fn backup() -> Pending<Backup> {
+    request(13, "", &[], backup_result)
+}
+
+/// Restores a backup zip the user picks (`system:backup`), overwriting nothing: the
+/// documents go into a new folder, app data only where an app has none yet.
+pub fn restore_backup() -> Pending<Restore> {
+    request(14, "", &[], restore_result)
+}
+
 /// Copies a drop into `folder` ("" = the root of files/), keeping the folder
 /// structure; names already taken get " (2)", " (3)"… Yields the paths of the
 /// top-level items written. Needs `files:write`.
@@ -311,6 +376,42 @@ pub fn print(bytes: &[u8], kind: Shown) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_and_restore_answers() {
+        sys::test_backup_denied(false);
+        sys::test_put_shared("jegyzet.txt", b"abc");
+        let b = wait(backup()).unwrap();
+        assert!(b.file.ends_with(".zip") && b.files >= 1 && b.bytes >= 3, "{b:?}");
+        sys::test_restore_answer(None);
+        assert_eq!(wait(restore_backup()).err(), Some(Error::Cancelled));
+        sys::test_restore_answer(Some("Visszaállítás 2026-12-13\n12\ncalendar,editor\nphoto"));
+        let r = wait(restore_backup()).unwrap();
+        assert_eq!((r.folder.as_str(), r.files), ("Visszaállítás 2026-12-13", 12));
+        assert_eq!((r.apps, r.skipped_apps), (vec!["calendar".to_string(), "editor".to_string()], vec!["photo".to_string()]));
+        sys::test_backup_denied(true);
+        assert_eq!(wait(backup()).err(), Some(Error::Denied));
+        sys::test_backup_denied(false);
+    }
+
+    #[test]
+    fn downloads_folder_is_attached_and_read_only() {
+        sys::test_put_shared("@downloads/jegyzék.pdf", b"%PDF");
+        sys::test_downloads_attached(false);
+        assert_eq!(wait(list(DOWNLOADS)).err(), Some(Error::NotFound), "not attached yet");
+        sys::test_downloads_answer(-6);
+        assert_eq!(wait(attach_downloads()).err(), Some(Error::Cancelled));
+        sys::test_downloads_answer(0);
+        assert_eq!(wait(attach_downloads()).ok().as_deref(), Some("Downloads"));
+        assert_eq!(wait(list(DOWNLOADS)).unwrap().len(), 1);
+        assert_eq!(wait(read("@downloads/jegyzék.pdf")).unwrap(), b"%PDF");
+        assert_eq!(wait(write("@downloads/új.txt", b"x")).err(), Some(Error::ReadOnly));
+        assert_eq!(wait(rename("@downloads/jegyzék.pdf", "Dokumentumok/jegyzék.pdf")).err(), Some(Error::ReadOnly), "nothing moves out");
+        assert_eq!(wait(copy("@downloads/jegyzék.pdf", "Dokumentumok/jegyzék.pdf")), Ok(()), "copies are fine");
+        assert!(in_downloads("@downloads/a") && in_downloads(DOWNLOADS) && !in_downloads("@downloadsx"));
+        assert_eq!(wait(detach_downloads()), Ok(()));
+        assert_eq!(wait(list(DOWNLOADS)).err(), Some(Error::NotFound));
+    }
 
     #[test]
     fn export_and_show_go_to_the_host() {

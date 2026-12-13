@@ -355,8 +355,80 @@ mod imp {
         id
     }
 
+    thread_local! {
+        /// The stub's "@downloads" folder: attached or not, and how the next attach request is answered.
+        static DOWNLOADS_ATTACHED: RefCell<bool> = const { RefCell::new(false) };
+        static DOWNLOADS_ANSWER: RefCell<i32> = const { RefCell::new(0) };
+    }
+
+    thread_local! {
+        /// system:backup in the stub: denied or not, and what a restore answers (None: the user cancels).
+        static BACKUP_DENIED: RefCell<bool> = const { RefCell::new(false) };
+        static RESTORE_ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Makes backup and restore answer DENIED, as without `system:backup` (tests).
+    pub fn test_backup_denied(denied: bool) {
+        BACKUP_DENIED.with(|d| *d.borrow_mut() = denied);
+    }
+
+    /// What the next restore answers ("folder\nfiles\napps\nskipped"); None: cancelled (tests).
+    pub fn test_restore_answer(answer: Option<&str>) {
+        RESTORE_ANSWER.with(|r| *r.borrow_mut() = answer.map(str::to_string));
+    }
+
+    /// Attaches (or detaches) the stub's Downloads folder; its files are the shared ones under "@downloads/" (tests).
+    pub fn test_downloads_attached(on: bool) {
+        DOWNLOADS_ATTACHED.with(|d| *d.borrow_mut() = on);
+    }
+
+    /// How the next attach request ends: 0 attached, -6 cancelled by the user (tests).
+    pub fn test_downloads_answer(status: i32) {
+        DOWNLOADS_ANSWER.with(|d| *d.borrow_mut() = status);
+    }
+
     /// Full access, no dialogs: enough to test app logic against the files API.
     pub fn files_request(op: u32, a: &str, b: &[u8]) -> u32 {
+        // The Downloads folder: missing until attached, and read-only (things can be copied out of it).
+        let in_dl = |p: &str| p == "@downloads" || p.starts_with("@downloads/");
+        match op {
+            11 => {
+                let st = DOWNLOADS_ANSWER.with(|d| *d.borrow());
+                if st == 0 {
+                    DOWNLOADS_ATTACHED.with(|d| *d.borrow_mut() = true);
+                    return complete(0, b"Downloads".to_vec());
+                }
+                return complete(st, vec![]);
+            }
+            12 => {
+                DOWNLOADS_ATTACHED.with(|d| *d.borrow_mut() = false);
+                return complete(0, vec![]);
+            }
+            13 | 14 if BACKUP_DENIED.with(|d| *d.borrow()) => return complete(-3, vec![]),
+            13 => {
+                // Like the host: every shared file but the bin's.
+                let (n, bytes) = SHARED.with(|s| {
+                    let s = s.borrow();
+                    let kept: Vec<_> = s.iter().filter(|(k, _)| !k.starts_with(".lomtar/") && !k.starts_with("@downloads/")).collect();
+                    (kept.len(), kept.iter().map(|(_, v)| v.len()).sum::<usize>())
+                });
+                return complete(0, format!("FluxOS-mentés.zip\n{n}\n{bytes}").into_bytes());
+            }
+            14 => {
+                return match RESTORE_ANSWER.with(|r| r.borrow().clone()) {
+                    Some(a) => complete(0, a.into_bytes()),
+                    None => complete(-6, vec![]),
+                };
+            }
+            _ => {}
+        }
+        let to = if matches!(op, 6 | 7) { String::from_utf8_lossy(b).into_owned() } else { String::new() };
+        if (in_dl(a) || in_dl(&to)) && !DOWNLOADS_ATTACHED.with(|d| *d.borrow()) {
+            return complete(-1, vec![]);
+        }
+        if (matches!(op, 2 | 5 | 6 | 8) && in_dl(a)) || in_dl(&to) {
+            return complete(-7, vec![]);
+        }
         let is_dir = |p: &str| p.is_empty() || DIRS.with(|d| d.borrow().contains(p))
             || SHARED.with(|s| s.borrow().keys().any(|k| k.starts_with(&format!("{p}/"))));
         let exists = |p: &str| SHARED.with(|s| s.borrow().contains_key(p)) || is_dir(p);

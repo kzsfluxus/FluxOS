@@ -7,5 +7,5 @@
   "abi": 2,
   "entry": "app.wasm",
   "window": { "width": 640, "height": 460 },
-  "permissions": ["system:settings"]
+  "permissions": ["system:settings", "system:backup"]
 }

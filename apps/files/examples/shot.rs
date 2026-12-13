@@ -83,4 +83,18 @@ fn main() {
     app.view = View::List;
     frame(&mut r, &mut app, 4);
     save(&r, out.join("files-trash.png"));
+
+    // The computer's Downloads folder: first not attached, then attached (read-only).
+    app.model.open_place(fluxos_files::model::Place::Downloads);
+    frame(&mut r, &mut app, 4);
+    save(&r, out.join("files-downloads-attach.png"));
+    sys::test_put_shared("@downloads/olvasónapló-sablon.pdf", &[0; 84_000]);
+    sys::test_put_shared("@downloads/nyári program.docx", &[0; 31_000]);
+    sys::test_put_shared("@downloads/könyvtári kártya.jpg", &[0; 412_000]);
+    sys::test_downloads_answer(0);
+    app.model.attach_downloads();
+    frame(&mut r, &mut app, 6);
+    app.model.click("olvasónapló-sablon.pdf", false);
+    frame(&mut r, &mut app, 4);
+    save(&r, out.join("files-downloads.png"));
 }

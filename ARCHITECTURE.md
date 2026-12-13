@@ -201,7 +201,7 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
 - Nincs benne: hivatkozások, könyvjelzők, PDF/A, élőfej/élőláb beállítása,
   nyomtatási terület kijelölése.
 
-### D15. Zsebrendszer: kiadás a gépre (Z1a)
+### D15. Zsebrendszer: kiadás a gépre, Letöltések, mentés (Z1)
 - **A host végzi, engedélyhez kötve:** az appok továbbra is csak a meghajtón
   dolgoznak. Az új `files:export` engedélyt a host appónként egyszer kérdezi
   (a fájlok a felhasználó sajátjai, és a saját gépére kerülnek), nem fájlonként.
@@ -214,8 +214,22 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
 - **Felület:** Fájlkezelő: „Letöltés a gépre” (eszköztár és helyi menü),
   „Megnyitás a böngészőben” (PDF, kép, szöveg); Dokumentum és Táblázat:
   „PDF ▾” menü „Exportálás…” és „Nyomtatás…” ponttal.
-- A Z1 hátralévő része: Z1b a gép Letöltések mappája (csak olvasható), Z1c
-  biztonsági mentés zip-be és visszaállítás új mappába.
+- **Z1b, a gép Letöltések mappája:** a felhasználó a Fájlkezelőben csatolja
+  (a host elmagyarázza, majd a böngésző mappaválasztója nyílik meg), és
+  `@downloads/…` útvonalon csak olvasásra érhető el: megnyitás, előnézet,
+  másolás a Dokumentumok közé. A `@` előtag nyelvfüggetlen, és nem ütközhet
+  saját mappával (a `files/@downloads` írását a host elutasítja). A mappa
+  kezelője a böngészőben marad meg (IndexedDB), mert a hozzáférés gépenként
+  más; új gépen újra csatolni kell.
+- **Z1c, biztonsági mentés és visszaállítás:** a Beállítások „Mentés” oldala, az
+  új `system:backup` engedéllyel. A host a teljes meghajtót (dokumentumok a
+  lomtár nélkül, appadatok) egyetlen zip-fájlba írja a gépen, darabonként, a
+  böngésző mentési ablakán át (ahol ez nincs, letöltésként). A visszaállítás
+  szándékosan nem ír felül semmit: a dokumentumok új „Visszaállítás <dátum>”
+  mappába kerülnek, az appadatok csak ott, ahol az appnak még nincsenek adatai.
+  Így egy rossz fájl kiválasztása sem okozhat adatvesztést; a felhasználó maga
+  dönti el, mit másol vissza a helyére. Határ: 4 GB és 65 535 fájl (nincs ZIP64).
+- Ezzel a Z1 kész.
 
 ## 2. Mappastruktúra az USB-n
 

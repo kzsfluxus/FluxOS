@@ -63,6 +63,9 @@ FluxOS/
     Beállítások app kéri. Külön kérdezi a host, és külön kerül a `grants.json`-ba.
   - `files:export`: fájlok kiadása a gépre: letöltés, megnyitás és nyomtatás a
     böngészőben (`file_export`, `browser_show`, lásd 10.). Ezt is külön kérdezi a host.
+  - `system:backup`: a teljes meghajtó biztonsági mentése egy zip-fájlba a gépen, és
+    visszaállítás belőle (13-as és 14-es kérés, lásd 5.). A Beállítások app kéri; ezt
+    is külön kérdezi a host.
 - `handles`: milyen kiterjesztésű fájlokat tud megnyitni az app.
   Ha több app is ugyanazt kezeli, a felhasználó választ, és a host megjegyzi.
 
@@ -101,9 +104,34 @@ szerint (nincs `..`, nincs abszolút útvonal). A gyökér listázásához üres
 | 7 | COPY | honnan | hová | – | write |
 | 8 | TRASH | útvonal | – | az új útvonal a lomtárban | manage |
 | 9 | EMPTY_TRASH | – | – | – | manage; a host előbb megerősítést kér a felhasználótól (elutasítva: `-6`) |
+| 11 | ATTACH_DOWNLOADS | – | – | a csatolt mappa neve | read; a host elmagyarázza, majd a böngésző mappaválasztója nyílik meg (`startIn: downloads`). Elutasítva: `-6` |
+| 12 | DETACH_DOWNLOADS | – | – | – | read; a host elfelejti a mappát, abban semmi sem változik |
+| 13 | BACKUP | – | – | `<fájlnév>\n<fájlok száma>\n<bájtok>` | `system:backup`; lásd lent. Elutasítva: `-6`; 4 GB vagy 65 535 fájl fölött `-5` |
+| 14 | RESTORE | – | – | `<új mappa>\n<fájlok száma>\n<visszatöltött appok>\n<kihagyott appok>` (az appok vesszővel) | `system:backup`; lásd lent. Elutasítva: `-6`; nem FluxOS-mentés: `-2`; csak olvasható meghajtón `-7` |
 | 10 | IMPORT | célmappa (`""` = gyökér) | a DROP esemény azonosítója (decimális szöveg) | a bemásolt legfelső elemek útvonalai, soronként | write; a bedobott fájlokat és mappákat szerkezetükkel együtt írja a célmappába, foglalt névnél „ (2)”, „ (3)”… utótaggal; egy behúzás egyszer importálható (utána `-1`) |
 
 **Befejezés:** a host egy eseményt küld: `fx_event(9 FILES_DONE, req, status, len)`.
+
+**A gép Letöltések mappája (`@downloads`):** a felhasználó csatolhatja (11-es
+kérés) a gép Letöltések mappáját; utána a `@downloads/…` útvonalak ezt érik el,
+csak olvasásra. READ, LIST és STAT működik rajta, és belőle a `files/`-ba lehet
+másolni (COPY); minden más, ami a mappában vagy a mappába írna (WRITE, MKDIR,
+MOVE, TRASH, COPY ide), `-7` READ_ONLY. Csatolás nélkül a `@downloads` `-1`.
+A host a mappát a böngészőben jegyzi meg (IndexedDB), nem a meghajtón; másik
+gépen újra csatolni kell, és ha a böngésző újra engedélyt kér, a 11-es kérés
+dialógusa ezt is elintézi. A megnyitóablak a csatolt mappát második helyként
+mutatja (mentésre nem).
+
+**Biztonsági mentés és visszaállítás (13, 14):** a host előbb elmagyarázza, mi
+történik, és csak a felhasználó gombnyomása után nyitja meg a böngésző mentési,
+illetve megnyitási ablakát. A mentés egy tömörítés nélküli zip (UTF-8 nevek), a
+host darabonként írja a fájlba, így nagy meghajtónál sem kell egyszerre a
+memóriában lennie. Benne van `files/` (a lomtár nélkül), `data/` és egy rövid
+`FluxOS-backup.txt`; ZIP64 nincs, ezért legfeljebb 4 GB és 65 535 fájl. A
+visszaállítás semmit sem ír felül: a `files/…` bejegyzések egy új
+`Visszaállítás <dátum>` mappába kerülnek (foglalt névnél „ (2)”…), a `data/<app>/…`
+bejegyzések csak akkor, ha az appnak még nincsenek adatai és nem fut; a többi app
+kimarad. Tömörített (deflate) zip-et is olvas, máshol készült mentéshez.
 
 Státuszkódok: `0` OK, `-1` NOT_FOUND, `-2` INVALID_PATH, `-3` DENIED,
 `-4` EXISTS, `-5` IO, `-6` CANCELLED, `-7` READ_ONLY.

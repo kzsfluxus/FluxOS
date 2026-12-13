@@ -100,6 +100,7 @@
    * @param {(dir: string) => Promise<{name, kind, size, mtime}[]>} o.list
    * @param {(path: string) => Promise<void>} o.mkdir
    * @param {(path: string) => Promise<boolean>} o.exists
+   * @param {{label: string, path: string}[]} [o.roots] places to start from (default: the documents, path '')
    * @returns {Promise<string[]|null>} chosen paths (relative to files/), or null
    */
   function pickFile(o) {
@@ -113,6 +114,9 @@
       const err = el('p', 'dlg-error');
       let dir = '';
       let entries = [];
+      const roots = o.roots && o.roots.length ? o.roots : [{ label: T('Dokumentumok'), path: '' }];
+      /** The place `d` is in: the longest root path that contains it (the documents, '', contain everything else). */
+      const rootOf = (d) => roots.filter((r) => r.path && (d === r.path || d.startsWith(r.path + '/')))[0] || roots[0];
       let selected = new Set();
       const join = (a, b) => (a ? `${a}/${b}` : b);
 
@@ -129,6 +133,13 @@
         try { await o.mkdir(join(dir, name)); await go(dir); } catch (e) { err.textContent = T('Nem sikerült: {0}', e.message || e); }
       });
       tools.append(newFolder);
+      const placeBtns = roots.length > 1 ? roots.map((r) => {
+        const b = el('button', 'dlg-btn dlg-place', r.label);
+        b.dataset.path = r.path;
+        b.addEventListener('click', () => go(r.path));
+        return b;
+      }) : [];
+      tools.prepend(...placeBtns);
 
       const finish = (v) => { d.close(); resolve(v); };
 
@@ -148,15 +159,19 @@
 
       function render() {
         crumbs.replaceChildren();
-        const parts = dir ? dir.split('/') : [];
-        const root = el('button', 'dlg-crumb', 'Dokumentumok');
-        root.dataset.path = '';
-        root.addEventListener('click', () => go(''));
+        const place = rootOf(dir);
+        const rel = place.path ? dir.slice(place.path.length).replace(/^\//, '') : dir;
+        const parts = rel ? rel.split('/') : [];
+        const root = el('button', 'dlg-crumb', place.label);
+        root.dataset.path = place.path;
+        root.addEventListener('click', () => go(place.path));
         crumbs.append(root);
+        for (const b of placeBtns) b.classList.toggle('selected', b.dataset.path === place.path);
+        newFolder.hidden = !!place.path; // other places are read-only
         parts.forEach((p, i) => {
           crumbs.append(el('span', 'dlg-sep', '›'));
           const b = el('button', 'dlg-crumb', p);
-          b.dataset.path = parts.slice(0, i + 1).join('/');
+          b.dataset.path = join(place.path, parts.slice(0, i + 1).join('/'));
           b.addEventListener('click', () => go(b.dataset.path));
           crumbs.append(b);
         });

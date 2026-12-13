@@ -1,14 +1,17 @@
 //! Beállítások — the FluxOS settings app: interface language, interface size,
-//! and an about page with the licences of what is on the drive.
+//! backup and restore of the whole drive, and an about page with the licences
+//! of what is on the drive.
 //!
 //! Settings are changed through the host (`settings_set`, needs the
 //! `system:settings` permission); the host checks the value, writes
-//! `system/settings.json` and tells every app, this one included.
+//! `system/settings.json` and tells every app, this one included. Backup and
+//! restore are done by the host too (`system:backup`): this app only asks.
 
 use egui::{RichText, ScrollArea};
 use fluxos_egui::i18n::{self, Catalog, Lang};
 use fluxos_egui::theme::{self, palette};
 use fluxos_egui::{sys, t, tf, EguiApp};
+use fluxos_sdk::files::{self, Backup, Error, Pending, Restore};
 use fluxos_sdk::settings::{self, Value};
 
 pub const CATALOGS: [Catalog; 3] = [
@@ -24,6 +27,7 @@ pub const ZOOMS: [u32; 5] = [90, 100, 115, 130, 150];
 pub enum Page {
     Language,
     Size,
+    Backup,
     About,
 }
 
@@ -35,6 +39,10 @@ pub struct SettingsApp {
     licences: Vec<String>,
     pub open_licence: Option<String>,
     last_title: String,
+    backing_up: Option<Pending<Backup>>,
+    restoring: Option<Pending<Restore>>,
+    /// What the last backup or restore did (shown on the Backup page).
+    pub backup_result: String,
 }
 
 impl SettingsApp {
@@ -69,6 +77,71 @@ impl SettingsApp {
     pub fn set_lang(&mut self, l: Lang) {
         let code = settings::set("lang", Value::Text(l.code().into()));
         self.report(code);
+    }
+
+    pub fn busy(&self) -> bool {
+        self.backing_up.is_some() || self.restoring.is_some()
+    }
+
+    pub fn start_backup(&mut self) {
+        if !self.busy() {
+            self.backup_result.clear();
+            self.backing_up = Some(files::backup());
+        }
+    }
+
+    pub fn start_restore(&mut self) {
+        if !self.busy() {
+            self.backup_result.clear();
+            self.restoring = Some(files::restore_backup());
+        }
+    }
+
+    /// The message for a failed backup or restore (nothing for a cancelled one).
+    fn backup_error(&mut self, e: Error) {
+        self.status = match e {
+            Error::Cancelled => String::new(),
+            Error::Denied => t("Ez az app nem kapott engedélyt a biztonsági mentésre. Indítsd újra, és engedélyezd.").into(),
+            Error::ReadOnly => t("A FluxOS most csak olvasható módban fut, ezért nem lehet visszaállítani.").into(),
+            Error::InvalidPath => t("A kiválasztott fájl nem FluxOS-mentés.").into(),
+            Error::Io => t("A művelet nem sikerült: írási vagy olvasási hiba (vagy a mentés nagyobb lenne 4 GB-nál).").into(),
+            _ => t("A művelet nem sikerült.").into(),
+        };
+        self.status_error = !self.status.is_empty();
+    }
+
+    /// Checks the running backup or restore; true while one runs.
+    pub fn poll_backup(&mut self) -> bool {
+        if let Some(r) = self.backing_up.as_mut().and_then(Pending::poll) {
+            self.backing_up = None;
+            match r {
+                Ok(b) => {
+                    self.status.clear();
+                    self.backup_result = tf("Kész: {0} fájl ({1}) a „{2}” mentésben.", &[&b.files, &size_text(b.bytes), &b.file]);
+                }
+                Err(e) => self.backup_error(e),
+            }
+        }
+        if let Some(r) = self.restoring.as_mut().and_then(Pending::poll) {
+            self.restoring = None;
+            match r {
+                Ok(r) => {
+                    self.status.clear();
+                    let mut text = tf("Kész: {0} dokumentum a „{1}” mappában.", &[&r.files, &r.folder]);
+                    if !r.apps.is_empty() {
+                        text += "\n";
+                        text += &tf("Visszatöltött appadatok: {0}.", &[&r.apps.join(", ")]);
+                    }
+                    if !r.skipped_apps.is_empty() {
+                        text += "\n";
+                        text += &tf("Nem töltöttem vissza, mert már vannak adataik vagy futnak: {0}.", &[&r.skipped_apps.join(", ")]);
+                    }
+                    self.backup_result = text;
+                }
+                Err(e) => self.backup_error(e),
+            }
+        }
+        self.busy()
     }
 
     pub fn set_zoom(&mut self, percent: u32) {
@@ -111,6 +184,41 @@ impl SettingsApp {
         });
     }
 
+    fn backup_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading(t("Biztonsági mentés"));
+        ui.add_space(6.0);
+        ui.label(t("A mentés egyetlen zip-fájl a gépen: benne van minden dokumentumod (a lomtár nélkül) és az appok adatai, például a naptár eseményei."));
+        ui.add_space(6.0);
+        let busy = self.busy();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy, egui::Button::new(t("Mentés…"))).clicked() {
+                self.start_backup();
+            }
+            if self.backing_up.is_some() {
+                ui.spinner();
+                ui.label(RichText::new(t("Mentés folyamatban…")).color(palette::MUTED));
+            }
+        });
+        ui.add_space(14.0);
+        ui.heading(t("Visszaállítás"));
+        ui.add_space(6.0);
+        ui.label(t("A visszaállítás semmit sem ír felül: a mentett dokumentumok egy új „Visszaállítás <dátum>” mappába kerülnek, az appok adatai pedig csak ott töltődnek vissza, ahol az appnak még nincsenek adatai."));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy, egui::Button::new(t("Visszaállítás…"))).clicked() {
+                self.start_restore();
+            }
+            if self.restoring.is_some() {
+                ui.spinner();
+                ui.label(RichText::new(t("Visszaállítás folyamatban…")).color(palette::MUTED));
+            }
+        });
+        if !self.backup_result.is_empty() {
+            ui.add_space(12.0);
+            ui.label(RichText::new(&self.backup_result).color(palette::ACCENT_LIGHT));
+        }
+    }
+
     fn about_page(&mut self, ui: &mut egui::Ui) {
         ui.heading("FluxOS");
         ui.label(tf("Verzió: {0}", &[&env!("CARGO_PKG_VERSION")]));
@@ -138,17 +246,27 @@ impl EguiApp for SettingsApp {
     fn new(_ctx: &egui::Context) -> Self {
         i18n::register(&CATALOGS);
         let licences = sys::system_list().lines().filter(|p| p.ends_with("-LICENSE.txt")).map(str::to_string).collect();
-        SettingsApp { page: Page::Language, status: String::new(), status_error: false, licences, open_licence: None, last_title: String::new() }
+        SettingsApp { page: Page::Language, status: String::new(), status_error: false,
+            licences,
+            open_licence: None,
+            last_title: String::new(),
+            backing_up: None,
+            restoring: None,
+            backup_result: String::new(),
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
+        if self.poll_backup() {
+            ui.ctx().request_repaint();
+        }
         if self.last_title != t("Beállítások") {
             self.last_title = t("Beállítások").to_string();
             sys::set_title(&self.last_title);
         }
         egui::Panel::left("settings-pages").resizable(false).exact_size(170.0).show(ui, |ui| {
             ui.add_space(8.0);
-            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::About, t("Névjegy"))] {
+            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::Backup, t("Mentés")), (Page::About, t("Névjegy"))] {
                 if ui.add_sized([150.0, 30.0], egui::Button::selectable(self.page == p, label)).clicked() {
                     self.page = p;
                 }
@@ -163,12 +281,25 @@ impl EguiApp for SettingsApp {
         egui::CentralPanel::default().show(ui, |ui| match self.page {
             Page::Language => self.language_page(ui),
             Page::Size => self.size_page(ui),
+            Page::Backup => self.backup_page(ui),
             Page::About => self.about_page(ui),
         });
     }
 
     fn settings_changed(&mut self) {
         self.status.clear();
+    }
+}
+
+/// A size for people: "820 KB", "3,4 MB".
+pub fn size_text(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b < 1024.0 * 1024.0 {
+        format!("{} KB", (b / 1024.0).ceil() as u64)
+    } else if b < 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.1} MB", b / 1024.0 / 1024.0)
+    } else {
+        format!("{:.1} GB", b / 1024.0 / 1024.0 / 1024.0)
     }
 }
 
@@ -183,6 +314,41 @@ mod tests {
     fn every_text_is_translated() {
         let problems = i18n::check(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")), &CATALOGS);
         assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    fn finish(a: &mut SettingsApp) {
+        for _ in 0..10 {
+            if !a.poll_backup() {
+                return;
+            }
+        }
+        panic!("still busy");
+    }
+
+    #[test]
+    fn backup_and_restore() {
+        let ctx = egui::Context::default();
+        let mut a = SettingsApp::new(&ctx);
+        raw::test_put_shared("levél.txt", b"Kedves...");
+        a.start_backup();
+        assert!(a.busy());
+        finish(&mut a);
+        assert!(a.backup_result.starts_with("Kész:") && a.backup_result.contains(".zip"), "{}", a.backup_result);
+        raw::test_restore_answer(Some("Visszaállítás 2026-12-13\n3\ncalendar\nwriter"));
+        a.start_restore();
+        finish(&mut a);
+        assert!(a.backup_result.contains("„Visszaállítás 2026-12-13”") && a.backup_result.contains("calendar") && a.backup_result.contains("writer"), "{}", a.backup_result);
+        // Cancelled: no message at all.
+        raw::test_restore_answer(None);
+        a.start_restore();
+        finish(&mut a);
+        assert!(a.status.is_empty() && a.backup_result.is_empty());
+        raw::test_backup_denied(true);
+        a.start_backup();
+        finish(&mut a);
+        assert!(a.status_error && a.status.contains("biztonsági mentésre"), "{}", a.status);
+        raw::test_backup_denied(false);
+        assert_eq!((size_text(2048), size_text(3 * 1024 * 1024 + 400_000)), ("2 KB".to_string(), "3.4 MB".to_string()));
     }
 
     #[test]

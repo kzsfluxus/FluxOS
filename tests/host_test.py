@@ -235,13 +235,13 @@ def run_v2(page, logs):
                {"path": "files/b.md", "text": "# cím"}]
     for app_id, perms, exts in [("v2", ["files:write"], ["txt"]), ("v2b", [], ["md"]),
                                 ("v2c", [], ["txt"]), ("v2m", ["files:manage"], []), ("v2s", ["system:settings"], []),
-                                ("v2e", ["files:read", "files:export"], [])]:
+                                ("v2e", ["files:read", "files:export"], []), ("v2k", ["system:backup"], [])]:
         entries += [{"path": f"apps/{app_id}/manifest.json", "text": v2_manifest(app_id, perms, exts)},
                     {"path": f"apps/{app_id}/app.wasm", "url": "/assets/v2.wasm"},
                     {"path": f"apps/{app_id}/icon.svg", "text": ICON_SVG}]
     apps = page.evaluate(MOUNT_JS, entries)
-    check(apps == ["v2", "v2b", "v2c", "v2e", "v2m", "v2s"], f"v2 apps discovered {apps}")
-    check(page.locator("button.icon img.glyph").count() == 6, "manifest icon files shown")
+    check(apps == ["v2", "v2b", "v2c", "v2e", "v2k", "v2m", "v2s"], f"v2 apps discovered {apps}")
+    check(page.locator("button.icon img.glyph").count() == 7, "manifest icon files shown")
 
     def log_of(app_id, prefix, after, timeout=3000):
         tag = f"[{app_id}] {prefix}"
@@ -433,6 +433,62 @@ def run_v2(page, logs):
     titles = page.evaluate("() => window.FluxOS.state.windows.map((w) => w.el.querySelector('.close').title)")
     check(titles and all(t == "Close" for t in titles), f"open windows' buttons translated {titles}")
 
+    # --- the computer's Downloads folder (Z1b): attached read-only as @downloads
+    page.evaluate("""async () => {
+      const opfs = await navigator.storage.getDirectory();
+      const dl = await opfs.getDirectoryHandle('Letoltesek', { create: true });
+      const w = await (await dl.getFileHandle('minta.txt', { create: true })).createWritable();
+      await w.write('letöltve'); await w.close();
+      // The browser's folder picker cannot be driven from a test: it answers with this folder.
+      window.showDirectoryPicker = async () => dl;
+    }""")
+    def done_of(app_id, text):
+        """Sends a command that opens a host dialog; returns the line count before it."""
+        n = len(logs)
+        cmd(app_id, text, "REQ")
+        return n
+    def done_line(app_id, n):
+        return log_of(app_id, "DONE", n)
+    check(cmd("v2", "L @downloads").split()[2] == "-1", "nothing attached → NOT_FOUND")
+    n = done_of("v2", "Q")
+    page.wait_for_selector(".dlg-btn[data-value='no']")
+    msg = page.inner_text(".dlg-msg")  # the UI is in English by now (settings test)
+    check("Downloads folder" in msg or "Letöltések mappáját" in msg, f"host explains before the folder picker {msg!r}")
+    page.click(".dlg-btn[data-value='no']")
+    check(done_line("v2", n).split()[2] == "-6", "cancelled → CANCELLED")
+    n = done_of("v2", "Q")
+    page.wait_for_selector(".dlg-btn[data-value='pick']")
+    page.click(".dlg-btn[data-value='pick']")
+    res = done_line("v2", n)
+    check(res is not None and res.split()[2] == "0" and "Letoltesek" in res, f"attached, answers the folder's name {res!r}")
+    res = cmd("v2", "L @downloads")
+    check(res.split()[2] == "0" and "minta.txt" in res, f"its files are listed {res!r}")
+    res = cmd("v2", "R @downloads/minta.txt")
+    check(res.split()[2] == "0" and "letöltve" in res, f"and read {res!r}")
+    check(cmd("v2", "W @downloads/új.txt x").split()[2] == "-7", "writing into it → READ_ONLY")
+    check(cmd("v2", "M @downloads/mappa").split()[2] == "-7", "mkdir in it → READ_ONLY")
+    check(cmd("v2", "V @downloads/minta.txt docs/m2.txt").split()[2] == "-7", "moving out of it → READ_ONLY")
+    check(cmd("v2", "C docs/a.txt @downloads/a.txt").split()[2] == "-7", "copying into it → READ_ONLY")
+    check(cmd("v2", "C @downloads/minta.txt docs/minta.txt").split()[2] == "0", "copying out of it")
+    page.wait_for_timeout(200)
+    check(opfs("files/docs/minta.txt") == "letöltve", "the copy is in files/")
+    check(page.evaluate("""async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('Letoltesek');
+      for await (const [n] of d.entries()) if (n !== 'minta.txt') return false; return true; }"""), "nothing changed in the Downloads folder")
+    n = len(logs)
+    cmd("v2", "O - 0", "REQ")
+    page.wait_for_selector(".dlg-place")
+    places = page.eval_on_selector_all(".dlg-place", "(bs) => bs.map((b) => [b.dataset.path, b.textContent])")
+    check([p for p, _ in places] == ["", "@downloads"] and places[1][1] in ("Downloads", "Letöltések"), f"the open dialog offers the Downloads folder {places}")
+    page.click(".dlg-place[data-path='@downloads']")
+    page.wait_for_selector(".dlg-row[data-name='minta.txt']")
+    check(page.locator(".dlg-mkdir").is_hidden(), "no new folder in the read-only place")
+    page.dblclick(".dlg-row[data-name='minta.txt']")
+    res = log_of("v2", "DONE", n)
+    check(res is not None and "@downloads/minta.txt" in res, f"a file picked there {res!r}")
+    n = done_of("v2", "H")
+    check(done_line("v2", n).split()[2] == "0", "detached")
+    check(cmd("v2", "L @downloads").split()[2] == "-1", "after detaching → NOT_FOUND")
+
     # --- files:export: downloads (one file as it is, more in a zip), browser tabs, printing
     page.evaluate("(id) => { window.FluxOS.launch(id); }", "v2e")
     for _ in range(2):  # files:read, then files:export
@@ -478,6 +534,92 @@ def run_v2(page, logs):
     check(cmd("v2e", "B application/pdf 1 %PDF-1.4", "SHOW") == "SHOW 0", "printing asked")
     page.wait_for_timeout(300)
     check(page.locator("iframe.print-frame").count() == 1, "the print frame is in the page")
+
+    # --- system:backup (Z1c): the whole drive into a zip; restore into a new folder, overwriting nothing
+    page.evaluate("""async () => {
+      const opfs = await navigator.storage.getDirectory();
+      const root = await opfs.getDirectoryHandle('FluxOS');
+      const put = async (path, text) => {
+        let d = root; const parts = path.split('/'); const name = parts.pop();
+        for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+        const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close();
+      };
+      await put('data/zz/state.json', '{"n":1}');
+      await put('data/yy/state.json', '{"régi":true}');
+      await put('files/.lomtar/kidobott.txt', 'szemét');
+      // The browser's save and open pickers cannot be driven from a test: they answer with OPFS files.
+      window.showSaveFilePicker = async () => opfs.getFileHandle('mentes.zip', { create: true });
+      window.__openZip = 'mentes.zip';
+      window.showOpenFilePicker = async () => [await opfs.getFileHandle(window.__openZip)];
+    }""")
+    page.evaluate("(id) => { window.FluxOS.launch(id); }", "v2k")
+    page.wait_for_selector(".dlg-btn[data-value='always']")
+    check("backup" in page.inner_text(".dlg-msg") or "mentést" in page.inner_text(".dlg-msg"), "host asks for system:backup")
+    page.click(".dlg-btn[data-value='always']")
+    page.wait_for_timeout(400)
+    check(cmd("v2", "J").split()[2] == "-3", "backup without system:backup → DENIED")
+    n = done_of("v2k", "J")
+    page.wait_for_selector(".dlg-btn[data-value='go']")
+    page.click(".dlg-btn[data-value='no']")
+    check(done_line("v2k", n).split()[2] == "-6", "backup cancelled → CANCELLED")
+    n = done_of("v2k", "J")
+    page.wait_for_selector(".dlg-btn[data-value='go']")
+    page.click(".dlg-btn[data-value='go']")
+    res = done_line("v2k", n)
+    check(res is not None and res.split()[2] == "0" and res.split()[3].startswith("mentes.zip|"), f"backup written {res!r}")
+    raw = page.evaluate("""async () => { const f = await (await (await navigator.storage.getDirectory()).getFileHandle('mentes.zip')).getFile();
+      const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }""")
+    zpath = "/tmp/fluxos-backup-test.zip"
+    open(zpath, "wb").write(__import__("base64").b64decode(raw))
+    with zipfile.ZipFile(zpath) as z:
+        names = z.namelist()
+        ok = z.testzip() is None and "files/docs/a.txt" in names and "data/zz/state.json" in names \
+            and "FluxOS-backup.txt" in names and not any(".lomtar" in x for x in names) and z.read("files/docs/a.txt") == b"alma"
+        count = len([x for x in names if x != "FluxOS-backup.txt"])
+    check(ok, f"the zip holds files/ and data/, not the bin {sorted(names)[:12]}")
+    check(res.split()[3].split("|")[1] == str(count), f"the answer counts the files ({count})")
+    # Restore: zz's data is gone by then (so it comes back), yy still has data (left alone).
+    page.evaluate("""async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('FluxOS')).getDirectoryHandle('data');
+      await d.removeEntry('zz', { recursive: true });
+      const w = await (await (await d.getDirectoryHandle('yy')).getFileHandle('state.json')).createWritable(); await w.write('{"új":true}'); await w.close(); }""")
+    n = done_of("v2k", "Z")
+    page.wait_for_selector(".dlg-btn[data-value='go']")
+    msg = page.inner_text(".dlg-msg")
+    page.click(".dlg-btn[data-value='go']")
+    res = done_line("v2k", n)
+    parts = res.split(" ", 3)[3].split("|") if res else []
+    check(res is not None and res.split()[2] == "0" and len(parts) == 4, f"restored {res!r}")
+    folder = parts[0] if parts else ""
+    check(folder in msg, f"the dialog names the new folder {folder!r}")
+    check(opfs(f"files/{folder}/docs/a.txt") == "alma" and opfs("files/docs/a.txt") == "alma", "documents went into the new folder, the originals stay")
+    check(opfs("data/zz/state.json") == '{"n":1}' and "zz" in parts[2].split(","), "an app without data gets its data back")
+    check(opfs("data/yy/state.json") == '{"új":true}' and "yy" in parts[3].split(","), "an app with data is left alone")
+    # A deflated zip (made elsewhere) restores too, into "… (2)".
+    import io
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("files/levél.txt", "tömörítve " * 50)
+    page.evaluate("""async (b64) => { const opfs = await navigator.storage.getDirectory();
+      const w = await (await opfs.getFileHandle('deflate.zip', { create: true })).createWritable();
+      await w.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); await w.close(); window.__openZip = 'deflate.zip'; }""",
+                  __import__("base64").b64encode(buf.getvalue()).decode())
+    n = done_of("v2k", "Z")
+    page.wait_for_selector(".dlg-btn[data-value='go']")
+    page.click(".dlg-btn[data-value='go']")
+    res = done_line("v2k", n)
+    folder2 = res.split(" ", 3)[3].split("|")[0] if res and res.split()[2] == "0" else ""
+    check(folder2 == f"{folder} (2)" and opfs(f"files/{folder2}/levél.txt") == "tömörítve " * 50, f"deflated entries, a second folder {res!r}")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("valami.txt", "x")
+    page.evaluate("""async (b64) => { const opfs = await navigator.storage.getDirectory();
+      const w = await (await opfs.getFileHandle('idegen.zip', { create: true })).createWritable();
+      await w.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); await w.close(); window.__openZip = 'idegen.zip'; }""",
+                  __import__("base64").b64encode(buf.getvalue()).decode())
+    n = done_of("v2k", "Z")
+    page.wait_for_selector(".dlg-btn[data-value='go']")
+    page.click(".dlg-btn[data-value='go']")
+    check(done_line("v2k", n).split()[2] == "-2", "not a FluxOS backup → INVALID")
 
     # --- a crash shows the app's last PANIC message
     cmd("v2m", "P", "PANIC")

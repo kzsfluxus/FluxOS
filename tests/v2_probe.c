@@ -3,6 +3,7 @@
 //   Y <path>               system_read             → "SYS <len> <data>"
 //   R|L|S|M|T <path>       read/list/stat/mkdir/trash
 //   E                      empty trash (host asks first)
+//   Q / H                  attach / detach the computer's Downloads folder (@downloads)
 //   W <path> <text…>       write
 //   C|V <from> <to>        copy/move
 //   O <filter|-> <multi>   dialog_open
@@ -130,6 +131,10 @@ EXPORT void fx_text(uint32_t p, uint32_t n) {
     case 'M': an = token(&a); req(files_request(5, a, an, 0, 0)); break;
     case 'T': an = token(&a); req(files_request(8, a, an, 0, 0)); break;
     case 'E': req(files_request(9, 0, 0, 0, 0)); break;
+    case 'Q': req(files_request(11, 0, 0, 0, 0)); break;
+    case 'H': req(files_request(12, 0, 0, 0, 0)); break;
+    case 'J': req(files_request(13, 0, 0, 0, 0)); break;
+    case 'Z': req(files_request(14, 0, 0, 0, 0)); break;
     case 'W': an = token(&a); bn = rest(&b); req(files_request(2, a, an, b, bn)); break;
     case 'C': an = token(&a); bn = token(&b); req(files_request(7, a, an, b, bn)); break;
     case 'V': an = token(&a); bn = token(&b); req(files_request(6, a, an, b, bn)); break;

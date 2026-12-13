@@ -7,7 +7,7 @@ mappa: minden bemásolt app egy Rustból fordított `.wasm` fájl, saját
 ablakkal és saját adatmappával. A böngésző a futtatókörnyezet, telepíteni
 semmit nem kell.
 
-Appok: **Jegyzet** (szövegszerkesztő), **Naptár**, **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; névjegy).
+Appok: **Jegyzet** (szövegszerkesztő), **Naptár**, **Fotó** (képszerkesztő), **Számológép**, **Fájlkezelő** (letöltés a gépre, megnyitás a böngészőben, a gép Letöltések mappája csak olvasásra), **Táblázat** (.xlsx, .ods, .csv, exportálás PDF-be), **Dokumentum** (.docx, .odt, exportálás PDF-be), **Beállítások** (nyelv: magyar, angol, német, francia; felület mérete; biztonsági mentés zip-be és visszaállítás; névjegy).
 Az architektúrát és az ABI-t az [ARCHITECTURE.md](ARCHITECTURE.md) írja le.
 
 ## Fordítás
@@ -26,12 +26,14 @@ Chrome/Edge 91, Firefox 89 vagy Safari 16.4 kell hozzájuk.
 
 ## Használat
 
-1. Nyisd meg a `FluxOS/index.html`-t Chrome-ban vagy Edge-ben.
+1. Nyisd meg a `FluxOS/index.html`-t Chrome-ban, Edge-ben, Chromiumban vagy más
+   Chromium-alapú böngészőben (a Brave-ben a mappaelérés csak kapcsolóval kapcsolható be).
 2. „Mappa megnyitása” → válaszd ki a `FluxOS` mappát → engedélyezd az írást.
 3. Dupla kattintás egy ikonra.
 
 Legközelebb elég a „Folytatás” gomb. Firefoxban és Safariban az appok
-csak olvasható módban futnak (a változások nem mentődnek).
+csak olvasható módban futnak (a változások nem mentődnek). Ubuntun a snap-es
+Chromium alapból nem látja a pendrive-okat: `sudo snap connect chromium:removable-media`.
 
 ## Saját app
 
