@@ -116,3 +116,11 @@ A széf jelszava megváltozott. = Das Passwort des Tresors wurde geändert.
 Széf: {0} = Tresor: {0}
 A széf zárva van: előbb nyisd ki. = Der Tresor ist gesperrt: Öffnen Sie ihn zuerst.
 Véglegesen törölve: {0} = Endgültig gelöscht: {0}
+# Z3b: zip
+Archívum = Archiv
+Tömörítés zip-be = Als ZIP komprimieren
+Tömörítés: {0}… = Wird komprimiert: {0}…
+Tömörítve: {0} ({1} fájl) = Komprimiert: {0} ({1} Dateien)
+A tömörítés nem sikerült: {0} = Komprimieren fehlgeschlagen: {0}
+A zip-fájl túl nagy lenne (legfeljebb 2 GB). = Die ZIP-Datei wäre zu groß (höchstens 2 GB).
+Túl sok fájl egy zip-fájlhoz. = Zu viele Dateien für eine ZIP-Datei.

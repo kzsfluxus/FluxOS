@@ -625,9 +625,23 @@ mod imp {
         crate::files::on_drop(id, items.len() as u32);
         id
     }
-    /// No UI natively: dialogs are cancelled.
-    pub fn dialog_open(_filter: &str, _multi: bool) -> u32 { complete(-6, vec![]) }
-    pub fn dialog_save(_name: &str, _filter: &str) -> u32 { complete(-6, vec![]) }
+    // No UI natively: dialogs answer what a test set, or are cancelled.
+    thread_local! {
+        /// The path the next open or save dialog answers (once); None: the user cancels.
+        static DIALOG_ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+    /// Makes the next open or save dialog answer this path, as if the user chose it (tests).
+    pub fn test_dialog_answer(path: Option<&str>) {
+        DIALOG_ANSWER.with(|d| *d.borrow_mut() = path.map(str::to_string));
+    }
+    fn dialog_answer() -> u32 {
+        match DIALOG_ANSWER.with(|d| d.borrow_mut().take()) {
+            Some(p) => complete(0, p.into_bytes()),
+            None => complete(-6, vec![]),
+        }
+    }
+    pub fn dialog_open(_filter: &str, _multi: bool) -> u32 { dialog_answer() }
+    pub fn dialog_save(_name: &str, _filter: &str) -> u32 { dialog_answer() }
     pub fn open_with(path: &str) -> i32 { if SHARED.with(|s| s.borrow().contains_key(path)) { 0 } else { -1 } }
 
     thread_local! {

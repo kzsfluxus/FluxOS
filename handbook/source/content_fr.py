@@ -12,7 +12,7 @@ META = {
     "title": "Manuel de FluxOS",
     "subtitle": "Manuel d’utilisation",
     "tagline": "Un système d’exploitation de poche qui fonctionne depuis un dossier, dans le navigateur",
-    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré",
+    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré, tâches, archives zip",
     "footer": "FluxOS — manuel d’utilisation",
     "contents": "Sommaire",
     "figure": "Figure {n} – {text}",
@@ -27,7 +27,7 @@ DOC = [
     ("p", "FluxOS est un petit environnement de travail portable : un dossier que vous pouvez garder sur une clé USB, un disque "
           "externe ou le disque de n’importe quel ordinateur, et que vous lancez dans votre navigateur. Il possède son propre "
           "bureau, ses fenêtres et ses applications : un gestionnaire de fichiers, un bloc-notes, un agenda, un éditeur "
-          "d’images, une calculatrice, un tableur, un traitement de texte et un outil de recherche. Rien à installer, et votre travail reste dans le "
+          "d’images, une calculatrice, un tableur, un traitement de texte, un outil de recherche, une liste de tâches et un gestionnaire d’archives. Rien à installer, et votre travail reste dans le "
           "dossier : emportez la clé USB sur un autre ordinateur et reprenez là où vous vous étiez arrêté."),
     ("p", "Les applications sont isolées les unes des autres : elles n’accèdent qu’à ce que vous avez autorisé, et aucun "
           "fichier ne sort de FluxOS vers votre ordinateur sans que vous le demandiez (téléchargement, impression)."),
@@ -143,6 +143,7 @@ DOC = [
         "fichier zip.",
         "<b>Ouvrir dans le navigateur :</b> un fichier PDF, une image ou un fichier texte s’ouvre dans un nouvel onglet du "
         "navigateur, d’où vous pouvez aussi l’imprimer.",
+        '<b>Compresser en zip</b> (clic droit) : regroupe les fichiers et dossiers sélectionnés dans un nouveau fichier zip, dans le même dossier. Un double-clic sur un fichier zip l’ouvre dans Archives.',
         '<b>Rechercher :</b> tapez des mots dans le champ de recherche en haut à droite et appuyez sur Entrée pour ouvrir l’application Recherche (voir plus bas).',
     ]),
     ("h3", "Le dossier Téléchargements de l’ordinateur"),
@@ -233,6 +234,26 @@ DOC = [
     ("keys", [
         ("Pg.Préc / Pg.Suiv", "Mois, semaine ou jour précédent / suivant"),
         ("Alt+flèches", "Déplacer le jour sélectionné"),
+    ]),
+
+    ('app', 'Tâches', 'Une liste de tâches avec échéances et rappels, classées dans vos propres listes.'),
+    ('shot', 'app:todo.png', 'Tâches : à gauche les vues et les listes, au milieu les tâches, à droite le détail de la tâche sélectionnée'),
+    ("bullets", [
+        'Tapez une tâche dans le champ du haut et appuyez sur Entrée. Dans la vue <b>Aujourd’hui</b>, elle est due aujourd’hui ; dans <b>Prochainement</b>, demain ; saisie dans une liste, elle est rangée dans cette liste.',
+        '<b>Aujourd’hui</b> affiche les tâches dues aujourd’hui ou avant (une échéance dépassée apparaît en rouge), <b>Prochainement</b> celles des sept jours suivants et <b>Terminé</b> les tâches accomplies. Cliquez sur la case pour terminer une tâche ; un nouveau clic l’annule.',
+        'Cliquez sur une tâche pour définir à droite sa note, sa liste, son échéance (le jour et, si besoin, l’heure) et son rappel. Les tâches <b>importantes</b> portent un point d’exclamation et passent en tête parmi celles de même échéance.',
+        'Comme ceux du Calendrier, les rappels s’affichent même si Tâches n’est pas ouverte ; cliquez dessus pour ouvrir l’application.',
+        'Créez une liste avec <b>+ Nouvelle liste…</b>. Un clic droit sur une liste permet de la renommer, de la supprimer ou de l’enregistrer en fichier .md ou .txt avec <b>Enregistrer dans Documents…</b>.',
+    ]),
+
+    ('app', 'Archives', 'Parcourir et extraire le contenu des fichiers zip.'),
+    ('shot', 'app:archive.png', 'Archives : un dossier à l’intérieur d’un fichier zip, avec deux éléments sélectionnés'),
+    ("bullets", [
+        'Double-cliquez sur un fichier zip dans Fichiers pour l’ouvrir, ou choisissez-le dans l’application avec <b>Ouvrir…</b>. Double-cliquez sur un dossier pour y entrer ; cliquez sur les noms de dossier en haut pour revenir en arrière.',
+        '<b>Tout extraire :</b> tout le contenu va dans un nouveau dossier, à côté du fichier zip et portant son nom. <b>Extraire la sélection :</b> seulement les fichiers et dossiers sélectionnés (Ctrl+clic pour en sélectionner plusieurs) ; si vous sélectionnez un seul dossier, le nouveau dossier prend son nom.',
+        'L’extraction n’écrase jamais rien : si un dossier de ce nom existe déjà, le nouveau reçoit la mention « (2) », « (3) », etc. Le contenu d’un fichier zip du dossier Téléchargements ou du coffre va dans Documents ; avant d’extraire depuis le coffre, l’application vous le demande, car les fichiers en sortent sans chiffrement.',
+        'FluxOS ignore les éléments qui pointeraient hors du dossier cible, ainsi que les liens symboliques, et n’extrait jamais un élément au-delà de la taille annoncée par le fichier zip (protection contre les « bombes zip »). 2 Go au maximum peuvent être extraits en une fois. <b>Ignorés</b> donne la liste des éléments laissés de côté.',
+        'Seul le format zip est pris en charge : les fichiers zip protégés par un mot de passe, ceux de plus de 4 Go (ZIP64), ainsi que les archives RAR et 7z ne peuvent pas être ouverts.',
     ]),
 
     ("app", "Photo", "Afficher des images et les retoucher simplement (PNG, JPEG). Les images sont rangées dans le dossier "
@@ -450,7 +471,7 @@ DOC = [
     ("space", 10),
     ("h2", "Prochaines étapes"),
     ("p", "Les prochaines étapes : un gestionnaire de mots de passe fondé sur le coffre, et "
-          "de nouvelles applications : une liseuse de livres numériques, un gestionnaire d’archives, une liste de tâches et un "
+          "de nouvelles applications : une liseuse de livres numériques et un "
           "lecteur de musique."),
 ]
 

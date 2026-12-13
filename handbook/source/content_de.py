@@ -9,7 +9,7 @@ META = {
     "title": "FluxOS-Handbuch",
     "subtitle": "Benutzerhandbuch",
     "tagline": "Ein Betriebssystem für die Hosentasche, das aus einem Ordner im Browser läuft",
-    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor",
+    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor, Aufgaben, ZIP-Archive",
     "footer": "FluxOS — Benutzerhandbuch",
     "contents": "Inhalt",
     "figure": "Abbildung {n}: {text}",
@@ -24,7 +24,7 @@ DOC = [
     ("p", "FluxOS ist eine kleine, mobile Arbeitsumgebung: ein Ordner, den Sie auf einem USB-Stick, einer externen Festplatte "
           "oder der Festplatte eines beliebigen Computers aufbewahren und im Browser starten. FluxOS hat einen eigenen Desktop, "
           "eigene Fenster und Apps: eine Dateiverwaltung, einen Notizblock, einen Kalender, eine Bildbearbeitung, einen "
-          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung und eine Suche. Es muss nichts installiert werden, und Ihre Arbeit "
+          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung, eine Suche, eine Aufgabenliste und eine Archivverwaltung. Es muss nichts installiert werden, und Ihre Arbeit "
           "bleibt im Ordner: Nehmen Sie den USB-Stick an einen anderen Computer mit und machen Sie dort weiter, wo Sie "
           "aufgehört haben."),
     ("p", "Die Apps laufen voneinander abgeschirmt: Sie erreichen nur das, wofür Sie ihnen eine Berechtigung gegeben haben, "
@@ -134,6 +134,7 @@ DOC = [
         "Downloads). Ein Ordner oder mehrere Elemente kommen als eine ZIP-Datei an.",
         "<b>Im Browser öffnen:</b> Eine PDF-, Bild- oder Textdatei öffnet sich in einem neuen Browser-Tab, wo Sie sie auch "
         "drucken können.",
+        '<b>Als ZIP komprimieren</b> (Rechtsklick): packt die ausgewählten Dateien und Ordner in eine neue ZIP-Datei im selben Ordner. Ein Doppelklick auf eine ZIP-Datei öffnet sie in Archive.',
         '<b>Suchen:</b> Geben Sie oben rechts Wörter in das Suchfeld ein und drücken Sie die Eingabetaste; dann öffnet sich die App Suche (siehe unten).',
     ]),
     ("h3", "Der Download-Ordner des Computers"),
@@ -224,6 +225,26 @@ DOC = [
     ("keys", [
         ("Bild auf / Bild ab", "Vorheriger / nächster Monat, vorherige / nächste Woche bzw. vorheriger / nächster Tag"),
         ("Alt+Pfeiltasten", "Den ausgewählten Tag verschieben"),
+    ]),
+
+    ('app', 'Aufgaben', 'Eine Aufgabenliste mit Fälligkeitsdaten und Erinnerungen, in eigene Listen geordnet.'),
+    ('shot', 'app:todo.png', 'Aufgaben: links die Ansichten und Listen, in der Mitte die Aufgaben, rechts die Angaben zur ausgewählten Aufgabe'),
+    ("bullets", [
+        'Geben Sie eine Aufgabe in das obere Feld ein und drücken Sie die Eingabetaste. In der Ansicht <b>Heute</b> ist sie heute fällig, in <b>Demnächst</b> morgen; in einer Liste eingegeben, landet sie in dieser Liste.',
+        '<b>Heute</b> zeigt die Aufgaben, die heute oder früher fällig sind (ein überschrittenes Datum ist rot), <b>Demnächst</b> die der nächsten sieben Tage und <b>Erledigt</b> die abgeschlossenen. Ein Klick auf das Kästchen hakt eine Aufgabe ab, ein weiterer Klick macht das rückgängig.',
+        'Wenn Sie auf eine Aufgabe klicken, können Sie rechts Notiz, Liste, Fälligkeit (den Tag und bei Bedarf die Uhrzeit) und Erinnerung festlegen. <b>Wichtige</b> Aufgaben erhalten ein Ausrufezeichen und stehen bei gleicher Fälligkeit vorn.',
+        'Wie beim Kalender erscheinen die Erinnerungen auch dann, wenn Aufgaben nicht geöffnet ist; ein Klick darauf öffnet die App.',
+        'Eine neue Liste legen Sie mit <b>+ Neue Liste…</b> an. Mit einem Rechtsklick auf eine Liste können Sie sie umbenennen, löschen oder mit <b>In den Dokumenten speichern…</b> als .md- oder .txt-Datei speichern.',
+    ]),
+
+    ('app', 'Archive', 'Den Inhalt von ZIP-Dateien durchsehen und entpacken.'),
+    ('shot', 'app:archive.png', 'Archive: ein Ordner in einer ZIP-Datei, zwei Elemente ausgewählt'),
+    ("bullets", [
+        'Eine ZIP-Datei öffnen Sie mit einem Doppelklick in Dateien oder in der App mit <b>Öffnen…</b>. Mit einem Doppelklick auf einen Ordner wechseln Sie hinein; mit einem Klick auf die Ordnernamen oben gelangen Sie zurück.',
+        '<b>Alles entpacken:</b> Der gesamte Inhalt landet in einem neuen Ordner neben der ZIP-Datei, der nach ihr benannt wird. <b>Auswahl entpacken:</b> nur die ausgewählten Dateien und Ordner (mehrere Elemente wählen Sie mit Strg+Klick aus); wählen Sie einen einzelnen Ordner, erhält der neue Ordner dessen Namen.',
+        'Beim Entpacken wird nie etwas überschrieben: Gibt es bereits einen Ordner dieses Namens, erhält der neue den Zusatz „(2)“, „(3)“ usw. Der Inhalt einer ZIP-Datei aus dem Download-Ordner oder dem Tresor landet in den Dokumenten; vor dem Entpacken aus dem Tresor fragt die App nach, weil die Dateien unverschlüsselt herauskommen.',
+        'FluxOS lässt Elemente aus, die aus dem Zielordner hinauszeigen würden, ebenso symbolische Verknüpfungen, und entpackt kein Element auf mehr als die Größe, die die ZIP-Datei angibt (Schutz vor „ZIP-Bomben“). Es lassen sich höchstens 2 GB auf einmal entpacken. <b>Ausgelassen</b> listet die übersprungenen Elemente auf.',
+        'Unterstützt wird nur das ZIP-Format: Passwortgeschützte ZIP-Dateien, solche über 4 GB (ZIP64) sowie RAR- und 7z-Archive lassen sich nicht öffnen.',
     ]),
 
     ("app", "Foto", "Bilder ansehen und einfach bearbeiten (PNG, JPEG). Die Bilder liegen im Ordner Dokumente/Képek."),
@@ -434,5 +455,5 @@ DOC = [
     ("space", 10),
     ("h2", "Was als Nächstes kommt"),
     ("p", "Die nächsten Schritte: ein Passwort-Manager auf Grundlage des Tresors und neue "
-          "Apps: ein E-Book-Reader, eine Archivverwaltung, eine Aufgabenliste und ein Musikplayer."),
+          "Apps: ein E-Book-Reader und ein Musikplayer."),
 ]

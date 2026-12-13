@@ -307,6 +307,40 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
   visszafejtve ki); a hostban ehhez az importálás és a letöltés is a közös
   `vol()` útvonal-feloldást használja.
 
+### D19. Teendők (Z3a)
+- **Önálló app, nem a Naptár része:** a teendőnek nem kell időpont; a
+  Naptárral csak az ébresztő-ABI közös (D16).
+- **Tárolás:** az app saját adatfájlja (`todo.tsv`, „FLUXOS-TODO 1” fejléc,
+  tabulátorral tagolt, kódolt tabbal és sortöréssel). Nincs új engedély.
+- **Emlékeztetők:** a határidős, emlékeztetős, nyitott teendők `todo-<id>`
+  azonosítójú ébresztők a hostban; az app csak változáskor küldi újra a teljes
+  listát. Legfeljebb 60 nappal előre és 400 darab; nap szerinti (időpont
+  nélküli) határidőnél 9:00 az alap.
+- **Exportálás:** lista vagy nézet .md/.txt fájlba a szokásos mentés-ablakon át
+  (az app így csak a felhasználó által választott helyre ír).
+- **Tesztelés:** az SDK-csonk `test_dialog_answer` hookja a következő
+  megnyitás/mentés ablak válaszát adja meg (csak teszthez, ABI-változás nincs).
+
+### D20. Archívumkezelő és tömörítés (Z3b)
+- **Csak zip:** tárolt és deflate bejegyzések; titkosított, ZIP64, RAR és 7z
+  nincs. A RAR/7z fájlt a fejléce alapján ismeri fel, és ezt meg is mondja.
+- **Közös ZIP-réteg (`office::zip`):** bejegyzés-adatok (méret, dátum, mappa,
+  Unix-szimlink), régi kódlapok (a UTF-8 jelző nélküli nevek: magyar felületen
+  CP852, egyébként CP850, ahogy a Windows írja őket), `safe_path` és DOS-dátum
+  írása. Az író a nem kisebb deflate helyett tárolt bejegyzést ír.
+- **App `files:write` engedéllyel:** a Dokumentumok közé ír, nem kell hozzá új
+  engedély. A Letöltések mappában vagy a széfben lévő zip a Dokumentumok közé
+  bomlik ki (a széfből rákérdezés után, mert titkosítatlanul kerül ki).
+- **Nincs felülírás:** a kibontás mindig új mappába megy („név”, „név (2)”…;
+  a host MKDIR-je EXISTS-szel jelzi a foglalt nevet).
+- **Védelmek:** `..`, abszolút út, meghajtóbetű → kimarad (a Windows-tiltott
+  karakterek `_`-ra cserélődnek); szimlink kimarad; egy bejegyzés legfeljebb a
+  bejelentett méretére fújható fel, legfeljebb 512 MB; egyszerre legfeljebb
+  2 GB; legfeljebb 20 000 bejegyzés. A kimaradt elemeket az app felsorolja.
+- **Tömörítés a Fájlkezelőben:** a kijelölés bejárása (LIST), olvasás és
+  tömörítés fájlonként, képkockánként időkerettel; a már tömörített formátumok
+  (jpg, png, docx, zip…) tárolva kerülnek be. Az eredmény szabad nevet kap.
+
 ## 2. Mappastruktúra az USB-n
 
 ```

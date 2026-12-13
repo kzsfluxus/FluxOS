@@ -116,3 +116,11 @@ A széf jelszava megváltozott. = The vault’s password has been changed.
 Széf: {0} = Vault: {0}
 A széf zárva van: előbb nyisd ki. = The vault is locked: open it first.
 Véglegesen törölve: {0} = Deleted for good: {0}
+# Z3b: zip
+Archívum = Archive
+Tömörítés zip-be = Compress to zip
+Tömörítés: {0}… = Compressing: {0}…
+Tömörítve: {0} ({1} fájl) = Compressed: {0} ({1} files)
+A tömörítés nem sikerült: {0} = Compressing failed: {0}
+A zip-fájl túl nagy lenne (legfeljebb 2 GB). = The zip file would be too large (2 GB at most).
+Túl sok fájl egy zip-fájlhoz. = Too many files for one zip file.

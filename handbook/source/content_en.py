@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS user manual",
     "subtitle": "User manual",
     "tagline": "A pocket operating system that runs from a folder in your browser",
-    "status": "Status: 13 December 2026 · office apps, PDF export, four languages, downloads, backup, search, encrypted vault",
+    "status": "Status: 13 December 2026 · office apps, PDF export, four languages, downloads, backup, search, encrypted vault, to-do list, zip archives",
     "footer": "FluxOS — user manual",
     "contents": "Contents",
     "figure": "Figure {n}: {text}",
@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. What is FluxOS?"),
     ("p", "FluxOS is a small, portable working environment: a folder that you can keep on a USB stick, an external drive or "
           "the disk of any computer, and start in your browser. It has its own desktop, windows and apps: a file manager, a "
-          "notepad, a calendar, a photo editor, a calculator, a spreadsheet, a word processor and a search tool. There is nothing to install, "
+          "notepad, a calendar, a photo editor, a calculator, a spreadsheet, a word processor, a search tool, a to-do list and an archive manager. There is nothing to install, "
           "and your work stays in the folder: take the USB stick to another computer and carry on where you left off."),
     ("p", "The apps are isolated from one another: they can only reach what you have given them permission for, and files "
           "only leave FluxOS for your computer when you ask (download, print)."),
@@ -122,6 +122,7 @@ DOC = [
         "<b>Download:</b> the browser saves the selected file to the computer as a download (usually into the Downloads "
         "folder). A folder or several items arrive as a single zip file.",
         "<b>Open in browser:</b> a PDF, picture or text file opens in a new browser tab, where you can also print it.",
+        '<b>Compress to zip</b> (right-click): packs the selected files and folders into a new zip file in the same folder. Double-click a zip file to open it in Archives.',
         '<b>Search:</b> type words into the search box at the top right and press Enter to open the Search app (see below).',
     ]),
     ("h3", "The computer’s Downloads folder"),
@@ -205,6 +206,26 @@ DOC = [
     ("keys", [
         ("PageUp / PageDown", "Previous / next month, week or day"),
         ("Alt+arrow keys", "Move the selected day"),
+    ]),
+
+    ('app', 'To-do', 'A to-do list with due dates and reminders, organised into lists of your own.'),
+    ('shot', 'app:todo.png', 'To-do: the views and lists on the left, the tasks in the middle, the selected task’s details on the right'),
+    ("bullets", [
+        'Type a task in the box at the top and press Enter. In the <b>Today</b> view it is due today, in <b>Upcoming</b> tomorrow; typed in a list, it goes into that list.',
+        '<b>Today</b> shows the tasks due today or earlier (an overdue date is red), <b>Upcoming</b> those due in the next seven days, and <b>Done</b> the finished ones. Click the box to mark a task as done; click it again to undo.',
+        'Click a task to set its note, list, due date (the day and, if you like, the time) and reminder on the right. <b>Important</b> tasks get an exclamation mark and come first among those due at the same time.',
+        'Like Calendar’s, the reminders appear even when To-do is not open; click one to open the app.',
+        'Create a list with <b>+ New list…</b>. Right-click a list to rename it, delete it, or save it as an .md or .txt file with <b>Save to Documents…</b>.',
+    ]),
+
+    ('app', 'Archives', 'Browse and extract the contents of zip files.'),
+    ('shot', 'app:archive.png', 'Archives: a folder inside a zip file, with two items selected'),
+    ("bullets", [
+        'Double-click a zip file in Files to open it, or choose one in the app with <b>Open…</b>. Double-click a folder to go into it; click the folder names at the top to go back.',
+        '<b>Extract all:</b> everything goes into a new folder next to the zip file, named after it. <b>Extract selected:</b> only the selected files and folders (Ctrl+click to select several); if you select a single folder, the new folder takes its name.',
+        'Extracting never overwrites anything: if a folder of that name already exists, the new one gets “(2)”, “(3)” and so on. The contents of a zip file in the Downloads folder or in the vault go into Documents; before extracting from the vault the app asks, because the files come out unencrypted.',
+        'FluxOS leaves out items that would point outside the target folder, as well as symbolic links, and never unpacks an item to more than the size the zip file states (a safeguard against “zip bombs”). At most 2 GB can be extracted at once. <b>Left out</b> lists the items that were skipped.',
+        'Only the zip format is supported: password-protected zip files, those over 4 GB (ZIP64), and RAR and 7z archives cannot be opened.',
     ]),
 
     ("app", "Photo", "View pictures and make simple edits (PNG, JPEG). Pictures are kept in the Documents/Képek folder."),
@@ -402,5 +423,5 @@ DOC = [
     ("space", 10),
     ("h2", "Coming next"),
     ("p", "The next steps: a password manager built on the vault, and new apps: an e-book "
-          "reader, an archive manager, a to-do list and a music player."),
+          "reader and a music player."),
 ]

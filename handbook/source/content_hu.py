@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS kézikönyv",
     "subtitle": "Felhasználói kézikönyv",
     "tagline": "Zsebben hordható operációs rendszer, amely egy mappából fut a böngészőben",
-    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf",
+    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf, teendők, zip-archívumok",
     "footer": "FluxOS — felhasználói kézikönyv",
     "contents": "Tartalom",
     "figure": "{n}. ábra – {text}",
@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. Mi a FluxOS?"),
     ("p", "A FluxOS egy kicsi, hordozható munkakörnyezet: egy mappa, amelyet pendrive-on, külső lemezen vagy bármelyik gép "
           "lemezén tarthatsz, és a böngészőben indíthatsz el. Saját asztala, ablakai és appjai vannak: fájlkezelő, jegyzettömb, "
-          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő és kereső. Semmit sem kell telepíteni, és a munkád a "
+          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő, kereső, teendőlista és archívumkezelő. Semmit sem kell telepíteni, és a munkád a "
           "mappában marad: ha a pendrive-ot egy másik géphez viszed, ott folytathatod, ahol abbahagytad."),
     ("p", "Az appok egymástól elszigetelten futnak: csak ahhoz férnek hozzá, amihez engedélyt adtál, és fájl csak akkor kerül "
           "ki a gépedre, ha te kéred (letöltés, nyomtatás)."),
@@ -122,6 +122,7 @@ DOC = [
         "<b>Letöltés a gépre:</b> a böngésző letöltésként a gépre menti a kijelölt fájlt (általában a Letöltések mappába). "
         "Mappa vagy több elem egyetlen zip-fájlba kerül.",
         "<b>Megnyitás a böngészőben:</b> PDF, kép vagy szövegfájl új böngészőlapon nyílik meg; onnan ki is nyomtathatod.",
+        '<b>Tömörítés zip-be</b> (jobb egérgombbal): a kijelölt fájlokat és mappákat egy új zip-fájlba csomagolja ugyanabban a mappában. A zip-fájlokat dupla kattintással az Archívumkezelő nyitja meg.',
         '<b>Keresés:</b> a jobb felső keresőmezőbe írt szavakra Enter után a Keresés app nyílik meg (lásd lent).',
     ]),
     ("h3", "A gép Letöltések mappája"),
@@ -206,6 +207,26 @@ DOC = [
     ("keys", [
         ("PageUp / PageDown", "Előző / következő hónap, hét vagy nap"),
         ("Alt+nyílbillentyűk", "A kiválasztott nap léptetése"),
+    ]),
+
+    ('app', 'Teendők', 'Teendőlista határidőkkel és emlékeztetőkkel, saját listákba rendezve.'),
+    ('shot', 'app:todo.png', 'Teendők: bal oldalt a nézetek és a listák, középen a teendők, jobbra a kiválasztott teendő adatai'),
+    ("bullets", [
+        'Írd be a teendőt a felső mezőbe, és nyomj Entert. A <b>Ma</b> nézetben mai, a <b>Hamarosan</b> nézetben holnapi határidőt kap; egy listában írva abba a listába kerül.',
+        'A <b>Ma</b> nézet a mára és a korábbra esedékes teendőket mutatja (a lejárt határidő piros), a <b>Hamarosan</b> a következő hét napéit, a <b>Kész</b> az elvégzetteket. A négyzetre kattintva a teendő kész lesz, újabb kattintással visszaállítható.',
+        'Ha egy teendőre kattintasz, jobb oldalt megadhatod a megjegyzést, a listát, a határidőt (a napot és ha kell, az időpontot) és az emlékeztetőt. A <b>Fontos</b> teendők felkiáltójelet kapnak, és az azonos határidejűek közül előre kerülnek.',
+        'Az emlékeztetők a Naptáréihoz hasonlóan akkor is megjelennek, ha a Teendők app nincs megnyitva; ha rákattintasz egyre, megnyílik az app.',
+        'Új listát a <b>+ Új lista…</b> gombbal hozhatsz létre. Egy listára a jobb egérgombbal kattintva átnevezheted, törölheted, vagy a <b>Mentés a dokumentumok közé…</b> paranccsal .md vagy .txt fájlba mentheted.',
+    ]),
+
+    ('app', 'Archívumkezelő', 'Zip-fájlok tartalmának böngészése és kibontása.'),
+    ('shot', 'app:archive.png', 'Archívumkezelő: egy mappa a zip-fájlban, két kijelölt elemmel'),
+    ("bullets", [
+        'A zip-fájl a Fájlkezelőben dupla kattintással nyílik meg, de az appban a <b>Megnyitás…</b> gombbal is kiválaszthatod. A mappákba dupla kattintással léphetsz be, és felül a mappanevekre kattintva léphetsz vissza.',
+        '<b>Az összes kibontása:</b> a teljes tartalom egy új mappába kerül a zip-fájl mellé, a zip nevével. <b>A kijelöltek kibontása:</b> csak a kijelölt fájlok és mappák (több elemet Ctrl+kattintással jelölhetsz ki); ha egyetlen mappát jelölsz ki, az új mappa annak a nevét kapja.',
+        'A kibontás soha nem ír felül semmit: ha már van ilyen nevű mappa, az új „(2)”, „(3)” jelölést kap. A Letöltések mappában vagy a széfben lévő zip-fájl tartalma a Dokumentumok közé kerül; a széfből kibontás előtt az app rákérdez, mert a fájlok titkosítatlanul kerülnek ki.',
+        'A FluxOS kihagyja azokat az elemeket, amelyek a célmappán kívülre mutatnának, valamint a szimbolikus hivatkozásokat, és egyetlen elemet sem bont ki nagyobb méretben, mint amekkorát a zip-fájl megad (védelem a „zip-bombák” ellen). Egyszerre legfeljebb 2 GB bontható ki. A kimaradt elemeket a <b>Kimaradt</b> gomb sorolja fel.',
+        'Csak a zip formátumot kezeli: a jelszóval védett és a 4 GB-nál nagyobb (ZIP64) zip-fájlokat, valamint a RAR- és 7z-archívumokat nem tudja megnyitni.',
     ]),
 
     ("app", "Fotó", "Képek megtekintése és egyszerű szerkesztése (PNG, JPEG). A képek a Dokumentumok/Képek mappában vannak."),
@@ -400,5 +421,5 @@ DOC = [
     ("space", 10),
     ("h2", "Ami még készül"),
     ("p", "A következő lépések: a széfre épülő jelszókezelő, valamint új appok: "
-          "e-könyv-olvasó, archívumkezelő, teendőlista és zenelejátszó."),
+          "e-könyv-olvasó és zenelejátszó."),
 ]

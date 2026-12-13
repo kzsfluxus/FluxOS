@@ -278,6 +278,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluxos-archive"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui_extras",
+ "fluxos-egui",
+ "fluxos-office",
+ "png",
+]
+
+[[package]]
 name = "fluxos-calculator"
 version = "0.1.0"
 dependencies = [
@@ -330,6 +341,7 @@ dependencies = [
  "egui",
  "egui_extras",
  "fluxos-egui",
+ "fluxos-office",
  "jpeg-decoder",
  "png",
 ]
@@ -406,6 +418,15 @@ dependencies = [
  "egui",
  "fluxos-egui",
  "fluxos-office",
+ "png",
+]
+
+[[package]]
+name = "fluxos-todo"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "fluxos-egui",
  "png",
 ]
 

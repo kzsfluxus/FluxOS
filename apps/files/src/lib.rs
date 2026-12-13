@@ -4,6 +4,7 @@
 //! restore, emptying the trash (the host confirms), "open with", and a
 //! preview pane for text and images.
 
+pub mod compress;
 pub mod image;
 pub mod model;
 
@@ -417,6 +418,10 @@ impl FileManager {
             }
             if ui.button(t("Letöltés a gépre")).clicked() {
                 self.model.export_selection();
+                ui.close();
+            }
+            if ui.add_enabled(self.model.compress.is_none(), egui::Button::new(t("Tömörítés zip-be"))).clicked() {
+                self.model.compress_selection();
                 ui.close();
             }
             ui.separator();

@@ -116,3 +116,11 @@ A széf jelszava megváltozott. = Le mot de passe du coffre a été modifié.
 Széf: {0} = Coffre : {0}
 A széf zárva van: előbb nyisd ki. = Le coffre est verrouillé : ouvrez-le d’abord.
 Véglegesen törölve: {0} = Supprimé définitivement : {0}
+# Z3b: zip
+Archívum = Archive
+Tömörítés zip-be = Compresser en zip
+Tömörítés: {0}… = Compression : {0}…
+Tömörítve: {0} ({1} fájl) = Compressé : {0} ({1} fichiers)
+A tömörítés nem sikerült: {0} = Échec de la compression : {0}
+A zip-fájl túl nagy lenne (legfeljebb 2 GB). = Le fichier zip serait trop volumineux (2 Go au maximum).
+Túl sok fájl egy zip-fájlhoz. = Trop de fichiers pour un seul fichier zip.

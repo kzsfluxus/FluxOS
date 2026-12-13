@@ -123,6 +123,8 @@ pub struct Model {
     /// Trash path → where it came from (only for items trashed by this app).
     pub trash_index: BTreeMap<String, String>,
     generation: u64,
+    /// "Tömörítés zip-be" in progress.
+    pub compress: Option<crate::compress::Compress>,
 }
 
 pub fn join(dir: &str, name: &str) -> String {
@@ -207,6 +209,7 @@ impl Model {
             refresh_after_jobs: false,
             trash_index: BTreeMap::new(),
             generation: 0,
+            compress: None,
         };
         m.load_trash_index();
         m.refresh();
@@ -541,6 +544,20 @@ impl Model {
 
     // --- out to the computer (files:export) ---------------------------------
 
+    /// Packs the selection into a new zip in the folder shown (not in the trash or Downloads).
+    pub fn compress_selection(&mut self) {
+        if self.compress.is_some() || matches!(self.place, Place::Trash | Place::Downloads) {
+            return;
+        }
+        let chosen: Vec<Entry> = self.entries.iter().filter(|e| self.selected.contains(&e.name)).cloned().collect();
+        if chosen.is_empty() {
+            return;
+        }
+        let name = unique_name(&crate::compress::zip_name(&self.dir, &chosen), &self.names());
+        self.status = tf("Tömörítés: {0}…", &[&name]);
+        self.compress = Some(crate::compress::Compress::new(&self.dir, &chosen, &name));
+    }
+
     /// The selected files and folders as a browser download (folders and several items in a zip).
     pub fn export_selection(&mut self) {
         let paths = self.selected_paths();
@@ -788,7 +805,24 @@ impl Model {
                 _ => unreachable!("job and result kinds match"),
             }
         }
-        let has_file_jobs = self.jobs.iter().any(|j| !matches!(j, Job::Preview { .. }));
+        if let Some(c) = &mut self.compress {
+            if !c.update() {
+                let c = self.compress.take().expect("just checked");
+                changed = true;
+                match c.result {
+                    Some(Ok(msg)) => {
+                        self.status = msg;
+                        if parent(&c.target) == self.dir {
+                            self.selected = [base_name(&c.target).to_string()].into();
+                        }
+                        self.refresh_after_jobs = true;
+                    }
+                    Some(Err(msg)) => self.status = tf("A tömörítés nem sikerült: {0}", &[&msg]),
+                    None => {}
+                }
+            }
+        }
+        let has_file_jobs = self.jobs.iter().any(|j| !matches!(j, Job::Preview { .. })) || self.compress.is_some();
         if !has_file_jobs && self.refresh_after_jobs {
             self.refresh_after_jobs = false;
             self.refresh();
@@ -917,6 +951,38 @@ mod tests {
         sys::test_drop(&[("x.txt", Some(b"x"))]);
         settle(&mut m);
         assert!(m.status.contains("lomtárba nem"), "{}", m.status);
+    }
+
+    #[test]
+    fn compressing_the_selection_into_a_new_zip() {
+        let mut m = seed();
+        sys::test_put_shared("docs/al/mély.txt", "mélyen ".repeat(200).as_bytes());
+        m.selected = ["docs".to_string(), "kép.png".to_string()].into();
+        m.compress_selection();
+        settle(&mut m);
+        assert_eq!(m.status, "Tömörítve: Archívum.zip (4 fájl)");
+        assert!(m.selected.contains("Archívum.zip") && names(&m).contains(&"Archívum.zip"));
+        let a = fluxos_office::zip::Archive::open(sys::test_get_shared("Archívum.zip").unwrap()).unwrap();
+        let mut got: Vec<String> = a.names().map(str::to_string).collect();
+        got.sort();
+        assert_eq!(got, vec!["docs/", "docs/al/", "docs/al/mély.txt", "docs/b.md", "docs/levél.txt", "kép.png"]);
+        assert_eq!(a.read_string("docs/al/mély.txt").unwrap(), "mélyen ".repeat(200));
+        // Again, one folder: named after it, and never over the first one.
+        m.navigate("docs");
+        settle(&mut m);
+        m.selected = ["al".to_string()].into();
+        m.compress_selection();
+        settle(&mut m);
+        sys::test_put_shared("docs/al.zip", b"nem zip");
+        m.selected = ["al".to_string()].into();
+        m.compress_selection();
+        settle(&mut m);
+        assert!(sys::test_get_shared("docs/al (2).zip").is_some(), "{}", m.status);
+        // Not offered where nothing can be written.
+        m.open_place(Place::Trash);
+        m.selected = ["x".to_string()].into();
+        m.compress_selection();
+        assert!(m.compress.is_none());
     }
 
     #[test]

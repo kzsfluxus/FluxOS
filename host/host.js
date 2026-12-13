@@ -2380,7 +2380,9 @@ folder: ${state.fs.name || ''}
     state.fs = fs;
     await restoreDownloads();
     lockVault();
-    state.vaultExists = await window.FluxVault.Vault.exists(state.fs);
+    // Without vault.js (an incomplete copy of FluxOS) everything else still works, only the vault is missing.
+    if (!window.FluxVault) console.error('[fluxos] vault.js is missing: the vault is not available');
+    state.vaultExists = window.FluxVault ? await window.FluxVault.Vault.exists(state.fs) : false;
     $('mount').hidden = true;
     document.title = `FluxOS — ${fs.name}`;
     updateSync();

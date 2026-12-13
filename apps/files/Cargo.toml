@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 fluxos-egui = { path = "../../sdk-egui" }
+fluxos-office = { path = "../../office" }
 egui = { version = "0.38", default-features = false }
 egui_extras = { version = "0.38", default-features = false }
 png = "0.17"

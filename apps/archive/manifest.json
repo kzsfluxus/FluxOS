@@ -1,0 +1,12 @@
+{
+  "id": "archive",
+  "name": "Archívumkezelő",
+  "names": { "en": "Archives", "de": "Archive", "fr": "Archives" },
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 860, "height": 560 },
+  "permissions": ["files:write"],
+  "handles": [{ "ext": ["zip"], "name": "ZIP-archívum" }]
+}

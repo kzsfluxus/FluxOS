@@ -10,7 +10,8 @@ Usage (from the project root):
 Screenshots: the app shots come from build/<lang>/ (each app's `shot` example,
 run with FLUXOS_LANG=<lang>), the host shots from img/<lang>/ (host_shots.py).
 """
-import importlib, pathlib, sys
+import importlib, io, pathlib, sys
+from reportlab.pdfgen import canvas
 
 from PIL import Image as PILImage
 from reportlab.lib import colors
@@ -233,7 +234,17 @@ def main(langs):
     for lang in langs:
         c = load(lang)
         b = Builder(lang, c.META)
-        flow = [f for blk in c.DOC for f in b.block(blk)]
+        flow = []
+        for i, blk in enumerate(c.DOC):
+            got = b.block(blk)
+            nxt = c.DOC[i + 1] if i + 1 < len(c.DOC) else None
+            if blk[0] == "app" and nxt and nxt[0] == "shot":
+                # Room for the heading, its line and the whole first picture, so the heading is never left alone.
+                c0 = canvas.Canvas(io.BytesIO())
+                need = sum(f.wrapOn(c0, 17 * cm, 30 * cm)[1] + f.getSpaceBefore() + f.getSpaceAfter()
+                           for f in b.block(nxt)[0]._content)
+                got[0] = CondPageBreak(need + 3.2 * cm)
+            flow += got
         out = ROOT / "handbook" / c.META["file"]
         Doc(out, c.META).multiBuild(flow)
         print("wrote", out.relative_to(ROOT))
