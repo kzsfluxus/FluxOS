@@ -1,0 +1,18 @@
+[package]
+name = "fluxos-books"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fluxos-egui = { path = "../../sdk-egui" }
+fluxos-office = { path = "../../office" }
+egui = { version = "0.38", default-features = false }
+png = "0.17"
+jpeg-decoder = { version = "0.3", default-features = false }
+
+[lints]
+workspace = true

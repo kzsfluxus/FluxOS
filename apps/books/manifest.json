@@ -1,0 +1,12 @@
+{
+  "id": "books",
+  "name": "E-könyv-olvasó",
+  "names": { "en": "Books", "de": "Bücher", "fr": "Livres" },
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 980, "height": 700 },
+  "permissions": ["files:write"],
+  "handles": [{ "ext": ["epub"], "name": "E-könyv" }]
+}

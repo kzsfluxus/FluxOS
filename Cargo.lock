@@ -289,6 +289,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluxos-books"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "fluxos-egui",
+ "fluxos-office",
+ "jpeg-decoder",
+ "png",
+]
+
+[[package]]
 name = "fluxos-calculator"
 version = "0.1.0"
 dependencies = [

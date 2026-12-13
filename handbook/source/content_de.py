@@ -9,7 +9,7 @@ META = {
     "title": "FluxOS-Handbuch",
     "subtitle": "Benutzerhandbuch",
     "tagline": "Ein Betriebssystem für die Hosentasche, das aus einem Ordner im Browser läuft",
-    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor, Aufgaben, ZIP-Archive, Musik",
+    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor, Aufgaben, ZIP-Archive, Musik, E-Books",
     "footer": "FluxOS — Benutzerhandbuch",
     "contents": "Inhalt",
     "figure": "Abbildung {n}: {text}",
@@ -24,7 +24,7 @@ DOC = [
     ("p", "FluxOS ist eine kleine, mobile Arbeitsumgebung: ein Ordner, den Sie auf einem USB-Stick, einer externen Festplatte "
           "oder der Festplatte eines beliebigen Computers aufbewahren und im Browser starten. FluxOS hat einen eigenen Desktop, "
           "eigene Fenster und Apps: eine Dateiverwaltung, einen Notizblock, einen Kalender, eine Bildbearbeitung, einen "
-          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung, eine Suche, eine Aufgabenliste, eine Archivverwaltung und einen Musikplayer. Es muss nichts installiert werden, und Ihre Arbeit "
+          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung, eine Suche, eine Aufgabenliste, eine Archivverwaltung, einen Musikplayer und einen E-Book-Reader. Es muss nichts installiert werden, und Ihre Arbeit "
           "bleibt im Ordner: Nehmen Sie den USB-Stick an einen anderen Computer mit und machen Sie dort weiter, wo Sie "
           "aufgehört haben."),
     ("p", "Die Apps laufen voneinander abgeschirmt: Sie erreichen nur das, wofür Sie ihnen eine Berechtigung gegeben haben, "
@@ -257,6 +257,19 @@ DOC = [
         'Die Tags von M4A- und WAV-Dateien werden nicht gelesen; bei ihnen ist der Dateiname der Titel. Musik aus dem Tresor stoppt, wenn der Tresor gesperrt wird.',
     ]),
 
+    ('app', 'Bücher', 'EPUB-Bücher lesen, mit einem Bücherregal.'),
+    ('shot', 'app:books-shelf.png', 'Das Bücherregal: das zuletzt gelesene Buch vorn, darunter der Lesefortschritt', {'max_h': 7.5}),
+    ('shot', 'app:books.png', 'Lesen auf Sepia-Papier, links das Inhaltsverzeichnis'),
+    ("bullets", [
+        'Im Bücherregal stehen die EPUB-Bücher aus dem Ordner <b>Dokumente/Könyvek</b> (samt Unterordnern) mit ihren Covern. Die App legt den Ordner beim ersten Start an. Ein Buch an einem anderen Ort öffnen Sie mit <b>Öffnen…</b> oder per Doppelklick in „Dateien“; es kommt ebenfalls ins Regal.',
+        'Vorwärts blättern Sie mit dem Pfeil nach rechts, Bild ab oder der Leertaste, zurück mit dem Pfeil nach links oder Bild auf. Mit der Maus: ein Klick auf die rechten zwei Drittel der Seite blättert vor, auf das linke Drittel zurück; auch das Mausrad blättert. Am Ende eines Kapitels folgt das nächste. Unten sehen Sie den Kapiteltitel, die Seitenzahl und wie viel des Buches Sie gelesen haben.',
+        '<b>Inhalt</b>: das Inhaltsverzeichnis des Buches; ein Klick auf einen Titel springt dorthin. <b>+ Lesezeichen</b> markiert die Seite, die Sie gerade lesen, und über die Liste <b>Lesezeichen</b> kehren Sie dorthin zurück.',
+        '<b>Darstellung</b>: Schriftgröße, Schrift mit oder ohne Serifen, Zeilenabstand sowie helles, Sepia- oder dunkles Papier. Die Einstellungen gelten für alle Bücher, und wenn Sie sie ändern, bleiben Sie an derselben Stelle im Text.',
+        'Ein Klick auf einen Verweis zu einer Fußnote zeigt die Anmerkung in einem kleinen Fenster; ein Verweis auf eine andere Stelle des Buches springt dorthin. Internetadressen werden nicht geöffnet.',
+        'Die Lesestelle wird für jedes Buch gespeichert: Wenn Sie es aus dem Regal öffnen, lesen Sie dort weiter, wo Sie aufgehört haben.',
+        'Kopiergeschützte Bücher (DRM) lassen sich nicht öffnen. Die eigenen Schriften und Formatierungen (CSS) des Buches werden nicht verwendet: Der Text erscheint vereinfacht in der gewählten Schrift. Von den Bildern werden JPEG und PNG angezeigt, bei den übrigen steht ihre Beschreibung.',
+    ]),
+
     ("app", "Foto", "Bilder ansehen und einfach bearbeiten (PNG, JPEG). Die Bilder liegen im Ordner Dokumente/Képek."),
     ("shot", "app:photo-edited.png", "Foto: beim Zuschneiden; rechts Korrektur und Größe"),
     ("bullets", [
@@ -464,6 +477,5 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Was als Nächstes kommt"),
-    ("p", "Die nächsten Schritte: ein Passwort-Manager auf Grundlage des Tresors und eine neue "
-          "App: ein E-Book-Reader."),
+    ("p", "Der nächste Schritt: ein Passwort-Manager auf Grundlage des Tresors."),
 ]

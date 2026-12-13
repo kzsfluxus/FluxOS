@@ -377,6 +377,29 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
   addig, amíg minden szám egyszer el nem bukott; a széf zárását és a böngésző
   hangtiltását szövegben jelzi.
 
+### D23. E-könyv-olvasó (Z3d)
+- **Saját megjelenítő, nem böngésző:** az XHTML-ből egyszerű blokkok lesznek (bekezdés,
+  címsor, listaelem, idézet, előformázott szöveg, kép, táblázat, vonal; félkövér, dőlt,
+  írógép, felső index, hivatkozás). CSS-t és szkriptet nem értelmez, külső címet nem
+  tölt be: ez a biztonság és az egyszerűség ára (a könyv saját formázása elvész).
+  Hibás XHTML-nél a tagek nélküli szöveg jelenik meg.
+- **EPUB:** `container.xml` → OPF (metaadatok, manifest, spine; `linear="no"` kimarad),
+  tartalomjegyzék az EPUB 3 nav-dokumentumból, ha nincs, az NCX-ből; borító a
+  `cover-image` tulajdonságból vagy a `meta name="cover"`-ből. DRM: ha az
+  `encryption.xml` betűtípus-obfuszkáción kívül bármit titkosít, a könyv nem nyílik meg.
+  A nem deklarált HTML-entitásokat (`&nbsp;` stb.) számmá alakítja a beolvasás előtt.
+- **Tördelés:** fejezetenként, egui szövegelrendezéssel; a bekezdés sorhatáron törik,
+  a címsor nem marad egyedül a lap alján, a kép a lapra kicsinyül. Az olvasási hely
+  (fejezet, blokk, karakter) betűméret- és ablakméret-váltáskor is megmarad. Az
+  összesített százalék a fejezetek bájtméretéből becsült.
+- **Betűk:** a meghajtó dokumentumfontjai (Liberation Serif/Sans, félkövérrel); dőlt
+  betűből nincs külön font, az egui ferdítése adja.
+- **Polc és állapot:** `Dokumentumok/Könyvek` (az app létrehozza, ezért `files:write`);
+  a polc, az olvasási helyek és a könyvjelzők az app adatai között (`shelf.tsv`), a
+  borítók kis PNG-ként (`covers/`). A megjelenési beállítás közös minden könyvre.
+- **Jegyzetek:** `epub:type="noteref"` hivatkozás, vagy jegyzetként jelölt cél
+  (`aside`/`footnote`) esetén a jegyzet kis ablakban jelenik meg, egyébként ugrik.
+
 ## 2. Mappastruktúra az USB-n
 
 ```

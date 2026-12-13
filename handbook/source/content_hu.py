@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS kézikönyv",
     "subtitle": "Felhasználói kézikönyv",
     "tagline": "Zsebben hordható operációs rendszer, amely egy mappából fut a böngészőben",
-    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf, teendők, zip-archívumok, zene",
+    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf, teendők, zip-archívumok, zene, e-könyvek",
     "footer": "FluxOS — felhasználói kézikönyv",
     "contents": "Tartalom",
     "figure": "{n}. ábra – {text}",
@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. Mi a FluxOS?"),
     ("p", "A FluxOS egy kicsi, hordozható munkakörnyezet: egy mappa, amelyet pendrive-on, külső lemezen vagy bármelyik gép "
           "lemezén tarthatsz, és a böngészőben indíthatsz el. Saját asztala, ablakai és appjai vannak: fájlkezelő, jegyzettömb, "
-          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő, kereső, teendőlista, archívumkezelő és zenelejátszó. Semmit sem kell telepíteni, és a munkád a "
+          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő, kereső, teendőlista, archívumkezelő, zenelejátszó és e-könyv-olvasó. Semmit sem kell telepíteni, és a munkád a "
           "mappában marad: ha a pendrive-ot egy másik géphez viszed, ott folytathatod, ahol abbahagytad."),
     ("p", "Az appok egymástól elszigetelten futnak: csak ahhoz férnek hozzá, amihez engedélyt adtál, és fájl csak akkor kerül "
           "ki a gépedre, ha te kéred (letöltés, nyomtatás)."),
@@ -239,6 +239,19 @@ DOC = [
         'Az M4A- és WAV-fájlok címkéit nem olvassa ki, ezeknél a fájlnév a cím. A széfben lévő zene a széf bezárásakor leáll.',
     ]),
 
+    ('app', 'E-könyv-olvasó', 'EPUB-könyvek olvasása, könyvespolccal.'),
+    ('shot', 'app:books-shelf.png', 'A könyvespolc: elöl a legutóbb olvasott könyv, alatta az olvasottság', {'max_h': 7.5}),
+    ('shot', 'app:books.png', 'Olvasás szépia háttérrel; bal oldalt a tartalomjegyzék'),
+    ("bullets", [
+        'A könyvespolcon a <b>Dokumentumok/Könyvek</b> mappa EPUB-könyvei vannak (az almappákkal együtt), a borítójukkal. A mappát az app az első indításkor létrehozza. Más helyen lévő könyvet a <b>Megnyitás…</b> gombbal vagy a Fájlkezelőben dupla kattintással nyithatsz meg; ez is felkerül a polcra.',
+        'Lapozás előre: jobbra nyíl, Page Down vagy szóköz; vissza: balra nyíl vagy Page Up. Egérrel az oldal jobb kétharmadára kattintva előre, a bal harmadára kattintva vissza lapozol, görgetéssel is. A fejezet végén a következő fejezet jön. Alul a fejezet címe, az oldalszám és az, hogy a könyv hány százalékát olvastad el.',
+        '<b>Tartalom</b>: a könyv tartalomjegyzéke; egy címre kattintva odaugorhatsz. <b>+ Könyvjelző</b>: megjelöli az éppen olvasott oldalt, a <b>Könyvjelzők</b> listából pedig visszatérhetsz rá.',
+        '<b>Megjelenés</b>: betűméret, talpas vagy talpatlan betű, sorköz, valamint világos, szépia vagy sötét háttér. A beállítás minden könyvre érvényes, és ha megváltoztatod, ott maradsz a szövegben, ahol voltál.',
+        'Lábjegyzetre mutató hivatkozásra kattintva a jegyzet kis ablakban jelenik meg; a könyv más részére mutató hivatkozás odaugrik. Internetes címet az olvasó nem nyit meg.',
+        'Az olvasási helyet könyvenként megjegyzi: ha a polcról megnyitod a könyvet, ott folytatod, ahol abbahagytad.',
+        'Másolásvédett (DRM-mel ellátott) könyvet nem tud megnyitni. A könyv saját betűtípusait és formázását (CSS) nem használja: egyszerűsítve, a választott betűvel jeleníti meg a szöveget. A képek közül a JPEG-et és a PNG-t mutatja meg, a többi helyén a leírásuk áll.',
+    ]),
+
     ("app", "Fotó", "Képek megtekintése és egyszerű szerkesztése (PNG, JPEG). A képek a Dokumentumok/Képek mappában vannak."),
     ("shot", "app:photo-edited.png", "Fotó: vágás közben; jobbra a korrekció és a méret"),
     ("bullets", [
@@ -430,6 +443,5 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Ami még készül"),
-    ("p", "A következő lépések: a széfre épülő jelszókezelő, valamint egy új app, "
-          "az e-könyv-olvasó."),
+    ("p", "A következő lépés: a széfre épülő jelszókezelő."),
 ]

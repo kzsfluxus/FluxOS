@@ -12,7 +12,7 @@ META = {
     "title": "Manuel de FluxOS",
     "subtitle": "Manuel d’utilisation",
     "tagline": "Un système d’exploitation de poche qui fonctionne depuis un dossier, dans le navigateur",
-    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré, tâches, archives zip, musique",
+    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré, tâches, archives zip, musique, livres numériques",
     "footer": "FluxOS — manuel d’utilisation",
     "contents": "Sommaire",
     "figure": "Figure {n} – {text}",
@@ -27,7 +27,7 @@ DOC = [
     ("p", "FluxOS est un petit environnement de travail portable : un dossier que vous pouvez garder sur une clé USB, un disque "
           "externe ou le disque de n’importe quel ordinateur, et que vous lancez dans votre navigateur. Il possède son propre "
           "bureau, ses fenêtres et ses applications : un gestionnaire de fichiers, un bloc-notes, un agenda, un éditeur "
-          "d’images, une calculatrice, un tableur, un traitement de texte, un outil de recherche, une liste de tâches, un gestionnaire d’archives et un lecteur de musique. Rien à installer, et votre travail reste dans le "
+          "d’images, une calculatrice, un tableur, un traitement de texte, un outil de recherche, une liste de tâches, un gestionnaire d’archives, un lecteur de musique et une liseuse de livres numériques. Rien à installer, et votre travail reste dans le "
           "dossier : emportez la clé USB sur un autre ordinateur et reprenez là où vous vous étiez arrêté."),
     ("p", "Les applications sont isolées les unes des autres : elles n’accèdent qu’à ce que vous avez autorisé, et aucun "
           "fichier ne sort de FluxOS vers votre ordinateur sans que vous le demandiez (téléchargement, impression)."),
@@ -266,6 +266,19 @@ DOC = [
         'Les étiquettes des fichiers M4A et WAV ne sont pas lues : leur nom de fichier sert de titre. La musique du coffre s’arrête quand le coffre se verrouille.',
     ]),
 
+    ('app', 'Livres', 'Lire des livres EPUB, avec une bibliothèque.'),
+    ('shot', 'app:books-shelf.png', 'La bibliothèque : le dernier livre lu en premier, avec la part déjà lue', {'max_h': 7.5}),
+    ('shot', 'app:books.png', 'Lecture sur papier sépia, avec la table des matières à gauche'),
+    ("bullets", [
+        'La bibliothèque contient les livres EPUB du dossier <b>Documents/Könyvek</b> (sous-dossiers compris), avec leur couverture. L’application crée ce dossier au premier démarrage. Pour ouvrir un livre rangé ailleurs, utilisez <b>Ouvrir…</b> ou double-cliquez dessus dans Fichiers ; il rejoint lui aussi la bibliothèque.',
+        'Pour avancer : flèche droite, Page suivante ou barre d’espace ; pour reculer : flèche gauche ou Page précédente. À la souris, un clic sur les deux tiers droits de la page fait avancer, un clic sur le tiers gauche fait reculer ; la molette tourne aussi les pages. À la fin d’un chapitre, le suivant commence. En bas s’affichent le titre du chapitre, le numéro de page et la part du livre déjà lue.',
+        '<b>Sommaire</b> : la table des matières du livre ; un clic sur un titre y mène. <b>+ Signet</b> marque la page que vous lisez, et la liste <b>Signets</b> vous y ramène.',
+        '<b>Affichage</b> : taille du texte, police avec ou sans empattement, interligne, et papier clair, sépia ou sombre. Les réglages valent pour tous les livres, et quand vous les modifiez, vous restez au même endroit du texte.',
+        'Un clic sur un renvoi vers une note de bas de page affiche la note dans une petite fenêtre ; un lien vers une autre partie du livre y mène. Les adresses Internet ne sont pas ouvertes.',
+        'La position de lecture est mémorisée pour chaque livre : ouvert depuis la bibliothèque, il reprend là où vous vous étiez arrêté.',
+        'Les livres protégés contre la copie (DRM) ne peuvent pas être ouverts. Les polices et la mise en forme propres au livre (CSS) ne sont pas utilisées : le texte s’affiche de façon simplifiée, dans la police choisie. Parmi les images, JPEG et PNG sont affichés ; les autres sont remplacées par leur description.',
+    ]),
+
     ("app", "Photo", "Afficher des images et les retoucher simplement (PNG, JPEG). Les images sont rangées dans le dossier "
                      "Documents/Képek."),
     ("shot", "app:photo-edited.png", "Photo : pendant un recadrage ; à droite, les réglages et la taille"),
@@ -480,8 +493,7 @@ DOC = [
     ]),
     ("space", 10),
     ("h2", "Prochaines étapes"),
-    ("p", "Les prochaines étapes : un gestionnaire de mots de passe fondé sur le coffre, et "
-          "une nouvelle application : une liseuse de livres numériques."),
+    ("p", "La prochaine étape : un gestionnaire de mots de passe fondé sur le coffre."),
 ]
 
 
