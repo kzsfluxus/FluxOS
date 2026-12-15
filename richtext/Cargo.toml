@@ -1,0 +1,15 @@
+[package]
+name = "fluxos-richtext"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Rich text shared by the e-book reader and the news reader: (X)HTML into
+# simple blocks, a lenient HTML reader, and the egui layout of the blocks.
+[dependencies]
+fluxos-egui = { path = "../sdk-egui" }
+fluxos-office = { path = "../office" }
+egui = { version = "0.38", default-features = false }
+
+[lints]
+workspace = true

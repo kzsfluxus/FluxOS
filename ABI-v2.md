@@ -140,7 +140,8 @@ bejegyzések csak akkor, ha az appnak még nincsenek adatai és nem fut; a több
 kimarad. Tömörített (deflate) zip-et is olvas, máshol készült mentéshez.
 
 Státuszkódok: `0` OK, `-1` NOT_FOUND, `-2` INVALID_PATH, `-3` DENIED,
-`-4` EXISTS, `-5` IO, `-6` CANCELLED, `-7` READ_ONLY, `-8` LOCKED (a széf zárva, lásd 13.).
+`-4` EXISTS, `-5` IO, `-6` CANCELLED, `-7` READ_ONLY, `-8` LOCKED (a széf zárva, lásd 13.),
+`-9` NETWORK (a webhely nem érhető el, lásd 16.).
 
 **Listaformátum:** soronként egy bejegyzés, UTF-8:
 `<d|f>\t<méret bájtban>\t<módosítás, Unix ms>\t<név>\n`
@@ -213,6 +214,8 @@ minden alapértéken van (magyar, 100%).
 | `zoom` | a felület mérete, 0,75–2,0 | 1,0 |
 | `vault_lock_minutes` | ennyi perc használat nélkül a széf bezáródik: `5`, `10` vagy `30` | `10` |
 | `notify_system` | az ébresztők (11.) a gép értesítési sávjában is megjelennek, ha a FluxOS lapja nincs előtérben: `true` / `false`. Bekapcsoláskor a host engedélyt kér a böngészőtől; ha nem kapja meg, `false` marad, és a host értesítésben elmagyarázza | `false` |
+| `net_proxy` | saját továbbító (16.): `""` vagy egy `https://` cím, amelyhez a host hozzáfűzi a kért címet (`encodeURIComponent`) | `""` |
+| `net_sites` | az engedélyezett webhelyek appokként (16.): `"app=host,host;app=host"`. Egy app ezt csak szűkítheti, bővíteni csak a host kérdése után lehet | `""` |
 
 | Import | Szignatúra | Leírás |
 |---|---|---|
@@ -366,3 +369,71 @@ Esemény: `fx_event(13 AUDIO, fajta, b, c)`.
 - **Bezáráskor** (és összeomláskor) a hang leáll, és a host elengedi a fájlt.
 - **Széf:** amikor a széf bezárul, a belőle szóló hang leáll (`ERROR -8`): a
   visszafejtett adat nem éli túl a zárást.
+
+## 15. Az app saját adatai a széfben és a titkos vágólap (J1)
+
+**Engedély:** `vault:data` (a manifest `permissions` listájában; a host egyszer
+megkérdezi, mint a többi külön engedélyt).
+
+**Útvonalak:** `@secret/…`. A host ezeket a széfben az app saját, rejtett
+mappájára képezi le (`@vault/.apps/<app id>/…`). Működik: READ, RANGE_READ,
+WRITE, LIST (a `@secret` gyökér üresen is listázható), STAT, MKDIR, MOVE és COPY
+(csak `@secret`-en belül), TRASH (véglegesen töröl). Ugyanúgy viselkedik, mint a
+széf: zárt széfnél a host felkínálja a nyitást (elutasítva `-8` LOCKED), széf
+nélkül `-1` NOT_FOUND.
+
+**Elkülönítés:**
+- `@secret` engedély nélkül `-3`.
+- A `@vault/.apps` mappát senki sem éri el a valódi útvonalán, a `files:manage`
+  szintű Fájlkezelő sem (`-3`), és a széf listázásában sem jelenik meg.
+- `@secret`-ből ki- vagy oda bemásolni/áthelyezni nem lehet (`-2`).
+- A biztonsági mentésbe a széffel együtt, titkosítva kerül.
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `clipboard_secret` | `(ptr, len)` | mint a `clipboard_set`, de a host 30 másodperc múlva letörli a vágólapot, ha azóta a FluxOS-ből nem másoltak mást. Ha a lap épp nincs fókuszban, a törlés a következő fókuszkor történik meg. (A böngésző nem engedi megnézni, mi van a vágólapon, ezért egy közben máshonnan másolt szöveget is letöröl.) |
+
+**Széfműveletek `vault:data` engedéllyel (J2):** a VAULT_STATUS (15), VAULT_UNLOCK
+(17) és VAULT_LOCK (18) kérést a `vault:data` engedélyű app is küldheti (például
+hogy zárt széfnél elfelejtse az adatait, vagy egy „Zárolás” gombhoz). Széfet
+létrehozni (16) és jelszót cserélni (19) továbbra is csak `files:manage` szinttel lehet.
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `random_bytes` | `(dst, len) -> i32` | kriptográfiailag biztonságos véletlen bájtok (a böngésző `crypto.getRandomValues`); hívásonként legfeljebb 64 KiB, fölötte `-2`. Engedély nem kell hozzá. |
+
+## 16. Letöltés az internetről (H1)
+
+**Engedély:** `net:fetch` (a manifest `permissions` listájában). Indításkor a host nem
+kérdez; webhelyenként kérdez, az első letöltéskor: „Nem” / „Csak most” / „Engedélyezem”.
+Az „Engedélyezem” a `net_sites` beállításba kerül (a Beállítások › Internet oldalon
+visszavonható), a „Csak most” és a „Nem” az ablak bezárásáig él. Egy ablak egyszerre
+egy kérdést kap, a többi kérés sorban vár. `http://` címnél a kérdés figyelmeztet, hogy
+a kapcsolat titkosítatlan.
+
+| Import | Szignatúra | Leírás |
+|---|---|---|
+| `net_fetch` | `(url_ptr, url_len) -> u32` | egy cím letöltése (GET). Kérésazonosítót ad, `0`-t, ha a cím nem `http(s)://` vagy 2000 bájtnál hosszabb. Az eredmény FILES_DONE (9) eseményként jön, mint a fájlkéréseknél |
+| `open_url` | `(url_ptr, url_len) -> i32` | a cím új böngészőlapon, a FluxOS-tól leválasztva (`opener` nélkül, hivatkozó nélkül); ha a böngésző letiltja, a host értesítést mutat, amelyre kattintva megnyílik. `0` elküldve, `-2` INVALID (nem `http(s)://`). `net:fetch` nélkül a host figyelmen kívül hagyja |
+
+**Az eredmény** (státusz `0`, akkor is, ha a webhely HTTP-hibát ad):
+
+```
+HTTP <kód>\n<végső cím az átirányítások után>\n<Content-Type>\n\n<törzs>
+```
+
+**Hibák:** `-3` DENIED (nincs engedély, vagy a webhelyet elutasították), `-2` INVALID
+(nem elfogadott típus, vagy 5 MB-nál nagyobb válasz), `-9` NETWORK (nincs kapcsolat, a
+webhely nem engedi más oldalaknak az olvasást [CORS], vagy 20 s alatt nem válaszolt).
+
+**Szabályok:** csak GET; sütik és hivatkozó (`Referer`) nélkül, gyorsítótár nélkül. Elfogadott
+típusok: `text/*`, `application/rss+xml`, `atom+xml`, `rdf+xml`, `xml`, `xhtml+xml`,
+`json`, `feed+json`, és képek (H2): `image/png`, `jpeg`, `webp`, `gif`. Az engedély az eredeti cím gépnevére vonatkozik; az átirányításokat
+a böngésző követi.
+
+**Továbbító (proxy):** a legtöbb hírforrás nem küld CORS-fejlécet, ezért a böngésző nem
+engedi közvetlenül olvasni. Ha a `net_proxy` be van állítva, a host a
+`<net_proxy><encodeURIComponent(cím)>` címet tölti le; a webhelyenkénti engedély ekkor
+is az eredeti címre vonatkozik. Csak `https://` továbbító állítható be.
+
+Tesztben a `?netms=<ms>` rövidíti az időkorlátot.

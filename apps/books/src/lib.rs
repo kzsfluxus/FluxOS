@@ -9,7 +9,7 @@
 pub mod content;
 pub mod epub;
 pub mod image;
-pub mod layout;
+pub use fluxos_richtext::layout;
 pub mod shelf;
 
 use content::{Chapter, Kind};

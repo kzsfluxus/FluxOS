@@ -25,7 +25,11 @@ fn main() {
             Lang::De => "Wiederhergestellt",
             Lang::Fr => "Restauré",
         };
-        for (page, name) in [(Page::Language, "settings.png"), (Page::Notifications, "settings-notify.png"), (Page::Vault, "settings-vault.png"), (Page::Backup, "settings-backup.png")] {
+        for (page, name) in [(Page::Language, "settings.png"), (Page::Notifications, "settings-notify.png"), (Page::Vault, "settings-vault.png"), (Page::Backup, "settings-backup.png"), (Page::Network, "settings-internet.png")] {
+            if page == Page::Network {
+                // The sites the news reader was allowed to read (as after its first refresh).
+                fluxos_sdk::sys::test_put_system("settings.json", Some(format!("{{\"lang\": \"{}\", \"net_sites\": \"news=24.hu,hang.hu,telex.hu,www.valaszonline.hu\"}}", lang.code()).as_bytes()));
+            }
             let ctx = fluxos_egui::new_context();
             let mut app = SettingsApp::new(&ctx);
             i18n::set_lang(lang);

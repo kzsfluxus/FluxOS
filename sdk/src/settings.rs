@@ -31,6 +31,10 @@ pub fn valid(key: &str, value: &Value) -> bool {
         ("notify_system", Value::Bool(_)) => true,
         // After this many minutes without use the vault closes by itself.
         ("vault_lock_minutes", Value::Num(m)) => [5.0, 10.0, 30.0].contains(m),
+        // A server the network reads go through ("" = none); https only (H1).
+        ("net_proxy", Value::Text(p)) => p.is_empty() || (p.len() <= 300 && p.starts_with("https://") && !p.contains(char::is_whitespace) && !p.contains('"') && !p.contains('\\')),
+        // The sites each app may read from: "app=host,host;app=host". Apps can only take sites away.
+        ("net_sites", Value::Text(t)) => t.len() <= 20000,
         _ => false,
     }
 }
@@ -143,6 +147,22 @@ pub fn set(key: &str, value: Value) -> i32 {
     crate::sys::settings_set(key, &v)
 }
 
+/// The sites each app may read from (settings `net_sites`), by app id.
+pub fn parse_sites(text: &str) -> Vec<(String, Vec<String>)> {
+    text.split(';')
+        .filter_map(|part| {
+            let (app, hosts) = part.split_once('=')?;
+            let hosts: Vec<String> = hosts.split(',').map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
+            (!app.trim().is_empty() && !hosts.is_empty()).then(|| (app.trim().to_string(), hosts))
+        })
+        .collect()
+}
+
+/// The `net_sites` text for a list (apps with no site left out).
+pub fn sites_text(list: &[(String, Vec<String>)]) -> String {
+    list.iter().filter(|(_, h)| !h.is_empty()).map(|(a, h)| format!("{a}={}", h.join(","))).collect::<Vec<_>>().join(";")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +190,13 @@ mod tests {
         crate::sys::test_settings_denied(true);
         assert_eq!(set("zoom", Value::Num(1.5)), -3);
         crate::sys::test_settings_denied(false);
+    }
+
+    #[test]
+    fn sites_round_trip() {
+        let l = parse_sites(" news = telex.hu, 24.hu ;x=;bad ;y=a.hu");
+        assert_eq!(l, vec![("news".into(), vec!["telex.hu".into(), "24.hu".into()]), ("y".into(), vec!["a.hu".into()])]);
+        assert_eq!(sites_text(&l), "news=telex.hu,24.hu;y=a.hu");
+        assert!(parse_sites("").is_empty());
     }
 }

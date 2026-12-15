@@ -46,3 +46,15 @@ A széfet a Fájlkezelőben hozhatod létre, nyithatod ki és zárhatod be. Itt 
 Automatikus zárás ennyi idő után, ha nem használod: = Verrouillage automatique après cette durée sans utilisation :
 {0} perc = {0} minutes
 A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz. = Le coffre se verrouille aussi quand vous fermez l’onglet de FluxOS ou cliquez sur le cadenas de la barre des tâches.
+# H1: Internet
+A közvetítő címe https://-sel kezdődjön, szóköz és idézőjel nélkül. = L’adresse du relais doit commencer par https://, sans espaces ni guillemets.
+Internet = Internet
+Az appok csak a FluxOS-en keresztül, és csak azokról a webhelyekről tölthetnek le, amelyeket engedélyeztél. Amikor egy app először kér egy webhelyet, a FluxOS megkérdez. = Les applications ne peuvent télécharger que par FluxOS, et seulement depuis les sites que vous avez autorisés. Quand une application demande un site pour la première fois, FluxOS vous pose la question.
+Engedélyezett webhelyek = Sites autorisés
+Még egyetlen app sem kapott engedélyt. = Aucune application n’a encore reçu d’autorisation.
+Visszavonás = Révoquer
+Közvetítő szerver (nem kötelező) = Serveur relais (facultatif)
+Sok webhely nem engedi, hogy egy mappából futó oldal olvassa. Ha van saját szervered, amely letölti és továbbadja a kért címet, itt megadhatod: a FluxOS a cím végéhez fűzi a kért oldal kódolt címét, például https://sajat.szerver.hu/tovabbit?url= = De nombreux sites ne se laissent pas lire par une page qui s’exécute depuis un dossier. Si vous disposez de votre propre serveur qui télécharge et transmet l’adresse demandée, indiquez-le ici : FluxOS y ajoute l’adresse encodée de la page demandée, par exemple https://mon.serveur.example/relais?url=
+Közvetítő nélkül minden kérés közvetlenül a webhelyhez megy. A közvetítő minden letöltött címet lát: csak olyat adj meg, amelyben megbízol. = Sans relais, chaque requête va directement au site. Un relais voit chaque adresse téléchargée : n’indiquez qu’un serveur de confiance.
+Alkalmazás = Appliquer
+Hírolvasó = Actualités

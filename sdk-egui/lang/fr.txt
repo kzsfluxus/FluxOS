@@ -23,3 +23,4 @@ megszakítva = annulé
 a meghajtó csak olvasható = le lecteur est en lecture seule
 a széf zárva van = le coffre est verrouillé
 ismeretlen hiba = erreur inconnue
+nem érhető el (nincs internet, vagy a webhely nem engedi) = inaccessible (pas d’Internet, ou le site ne l’autorise pas)

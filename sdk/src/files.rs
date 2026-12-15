@@ -35,6 +35,8 @@ pub enum Error {
     ReadOnly,
     /// The vault is closed (and the user did not open it when asked).
     Locked,
+    /// A network read reached no answer: offline, refused, or the site does not let FluxOS read it (H1).
+    Network,
     Other(i32),
 }
 
@@ -49,6 +51,7 @@ impl Error {
             -6 => Error::Cancelled,
             -7 => Error::ReadOnly,
             -8 => Error::Locked,
+            -9 => Error::Network,
             n => Error::Other(n),
         }
     }
@@ -64,6 +67,7 @@ impl Error {
             Error::Cancelled => "megszakítva",
             Error::ReadOnly => "a meghajtó csak olvasható",
             Error::Locked => "a széf zárva van",
+            Error::Network => "hálózati hiba",
             Error::Other(_) => "ismeretlen hiba",
         }
     }
@@ -135,17 +139,28 @@ pub struct Pending<T> {
     id: u32,
     parse: fn(Vec<u8>) -> T,
     finished: bool,
+    /// Refused before it reached the host.
+    early: Option<Error>,
 }
 
 impl<T> Pending<T> {
-    fn new(id: u32, parse: fn(Vec<u8>) -> T) -> Self {
-        Pending { id, parse, finished: false }
+    pub(crate) fn new(id: u32, parse: fn(Vec<u8>) -> T) -> Self {
+        Pending { id, parse, finished: false, early: None }
+    }
+
+    /// A request refused at once: its first poll gives this error.
+    pub(crate) fn failed(e: Error) -> Self {
+        Pending { id: 0, parse: |_| unreachable!("a failed request has no result"), finished: false, early: Some(e) }
     }
 
     /// `Some` exactly once, when the host has answered.
     pub fn poll(&mut self) -> Option<Result<T, Error>> {
         if self.finished {
             return None;
+        }
+        if let Some(e) = self.early.take() {
+            self.finished = true;
+            return Some(Err(e));
         }
         #[cfg(not(any(target_arch = "wasm32", fluxos_wasm_check)))]
         pump_native();
@@ -277,6 +292,18 @@ pub const VAULT: &str = "@vault";
 /// Whether a path is in the vault.
 pub fn in_vault(path: &str) -> bool {
     path == VAULT || path.starts_with("@vault/")
+}
+
+/// The app's own data inside the vault (J1): "@secret/…" paths, with the
+/// `vault:data` permission. Only this app reaches them, and only while the vault is
+/// open (the host offers to open it on access, else `Locked`; no vault: `NotFound`).
+/// READ, RANGE_READ, WRITE, LIST, STAT, MKDIR, MOVE and COPY (within it) and TRASH
+/// (deletes for good) work; the folder is in backups with the vault, encrypted.
+pub const SECRET: &str = "@secret";
+
+/// A path in the app's own vault data.
+pub fn secret(rel: &str) -> String {
+    format!("{SECRET}/{rel}")
 }
 
 /// Whether there is a vault on the drive, and whether it is open.
@@ -453,6 +480,21 @@ pub fn print(bytes: &[u8], kind: Shown) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_vault_data_needs_the_open_vault() {
+        sys::test_vault(0);
+        assert_eq!(wait(read(&secret("x.tsv"))).err(), Some(Error::NotFound), "no vault");
+        sys::test_vault(1);
+        assert_eq!(wait(write(&secret("x.tsv"), b"a")).err(), Some(Error::Locked), "closed");
+        sys::test_vault(2);
+        wait(write(&secret("x.tsv"), b"titok")).unwrap();
+        assert_eq!(wait(read(&secret("x.tsv"))).unwrap(), b"titok");
+        sys::clipboard_secret("jelszó");
+        assert!(sys::test_clipboard_secret() && sys::test_clipboard() == "jelszó");
+        sys::clipboard_set("más");
+        assert!(!sys::test_clipboard_secret());
+    }
 
     #[test]
     fn vault_requests() {

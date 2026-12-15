@@ -18,6 +18,10 @@
 //   B <mime> <0|1> <text>  browser_show (1 = print)  → "SHOW <status>"
 //   g <offset> <len> <path> files_request RANGE_READ (20) → REQ, then DONE
 //   z <op> <number> <text…>  audio_cmd (number may have a fraction: 0.5) → "AUD <status>"
+//   k <text…>              clipboard_secret (the host wipes it after a while) → "KEPT"
+//   y                      random_bytes(16) → "RND <status> <32 hex digits>"
+//   n <url>                net_fetch → REQ, then DONE ("HTTP <code>|<url>|<type>||<body>")
+//   u <url>                open_url → "OU <status>"
 //   P                      logs a PANIC line, then traps
 // Results arrive as "DONE <id> <status> <data, newlines as |>"; FILES_CHANGED
 // logs "CHANGED"; SETTINGS_CHANGED logs "SETTINGS <settings.json>"; fx_open logs "OPEN <path>";
@@ -44,6 +48,10 @@ IMPORT(alarm_clear) int32_t alarm_clear(const char *i, uint32_t in);
 IMPORT(app_launch) int32_t app_launch(const char *i, uint32_t in, const char *t, uint32_t tn);
 IMPORT(browser_show) int32_t browser_show(const char *b, uint32_t bn, const char *m, uint32_t mn, uint32_t print);
 IMPORT(now_ms) double now_ms(void);
+IMPORT(clipboard_secret) void clipboard_secret(const char *p, uint32_t n);
+IMPORT(random_bytes) int32_t random_bytes(uint8_t *dst, uint32_t n);
+IMPORT(net_fetch) uint32_t net_fetch(const char *p, uint32_t n);
+IMPORT(open_url) int32_t open_url(const char *p, uint32_t n);
 IMPORT(audio_cmd) int32_t audio_cmd(uint32_t op, double num, const char *p, uint32_t n);
 static int woke_pending = 0;
 static double tick_at = 0; // 'A': log TICK on the first frame after this time
@@ -227,6 +235,17 @@ EXPORT void fx_text(uint32_t p, uint32_t n) {
       puts_("AUD "); puti(audio_cmd(op, num, b, bn)); flush();
       break;
     }
+    case 'k': bn = rest(&b); clipboard_secret(b, bn); puts_("KEPT"); flush(); break;
+    case 'y': {
+      uint8_t r[16];
+      int32_t st = random_bytes(r, 16);
+      puts_("RND "); puti(st); puts_(" ");
+      for (int i = 0; i < 16; i++) { line[at++] = "0123456789abcdef"[r[i] >> 4]; line[at++] = "0123456789abcdef"[r[i] & 15]; }
+      flush();
+      break;
+    }
+    case 'n': an = token(&a); req(net_fetch(a, an)); break;
+    case 'u': an = token(&a); puts_("OU "); puti(open_url(a, an)); flush(); break;
     case 'A': an = token(&a); tick_at = now_ms() + 1500; puts_("ARMED"); flush(); break;
     case 'P': puts_("PANIC: szándékos teszt-leállás"); flush(); __builtin_trap();
     default: puts_("UNKNOWN"); flush();

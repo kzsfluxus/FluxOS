@@ -28,7 +28,7 @@ threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
 def drive(lang):
     entries = [{"path": "system/settings.json", "text": json.dumps({"lang": lang})}]
-    for app in ["files", "editor", "calendar", "photo", "calculator", "sheet", "writer", "settings", "search", "todo", "archive", "music", "books"]:
+    for app in ["files", "editor", "calendar", "photo", "calculator", "sheet", "writer", "settings", "search", "todo", "archive", "music", "books", "passwords", "news"]:
         d = ROOT / "apps" / app
         m = json.loads((d / "manifest.json").read_text())
         entries.append({"path": f"apps/{app}/manifest.json", "text": (d / "manifest.json").read_text()})

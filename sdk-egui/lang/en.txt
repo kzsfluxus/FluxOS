@@ -23,3 +23,4 @@ megszakítva = cancelled
 a meghajtó csak olvasható = the drive is read-only
 a széf zárva van = the vault is locked
 ismeretlen hiba = unknown error
+nem érhető el (nincs internet, vagy a webhely nem engedi) = unreachable (no internet, or the site does not allow it)

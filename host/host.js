@@ -325,6 +325,8 @@
         m.settings = (m.permissions || []).includes(PERM_SETTINGS);
         m.export = (m.permissions || []).includes(PERM_EXPORT);
         m.backup = (m.permissions || []).includes(PERM_BACKUP);
+        m.secret = (m.permissions || []).includes(PERM_SECRET);
+        m.net = (m.permissions || []).includes(PERM_NET);
         m.exts = handledExtensions(m.handles || []);
         const app = { manifest: m, dir };
         if (typeof m.icon === 'string' && /\.(svg|png)$/i.test(m.icon)) {
@@ -400,7 +402,7 @@
     }
 
     const m = app.manifest;
-    const { level, settings, exportOk, backupOk } = await resolvePermissions(app);
+    const { level, settings, exportOk, backupOk, secretOk } = await resolvePermissions(app);
     let module, files;
     try {
       const bytes = await state.fs.readFile(`${app.dir}/${m.entry}`);
@@ -416,6 +418,7 @@
     win.settings = settings;
     win.export = exportOk;
     win.backup = backupOk;
+    win.secret = secretOk;
     startProcess(win, module, files);
     if (opts.openPath) deliverOpen(win, opts.openPath);
     if (opts.text) win.pendingText = opts.text; // typed into the app once it is ready
@@ -827,7 +830,7 @@
         win.el.querySelector('.t').textContent = m.text;
         win.taskLabel.textContent = ` ${m.text}`;
         break;
-      case 'clipboard': copyText(m.text); break;
+      case 'clipboard': copyClip(m.text, !!m.secret); break;
       case 'notify': toast(win, m.title, m.body); break;
       case 'app_launch': {
         const target = state.apps.find((a) => a.manifest.id === m.id && !a.error);
@@ -841,11 +844,13 @@
       case 'write': win.vfs.set(m.path, m.bytes); break;
       case 'delete': win.vfs.delete(m.path); break;
       case 'request':
-        if (m.kind === 'files') filesRequest(win, m.id, m.op, m.a, m.b);
+        if (m.kind === 'net') netRequest(win, m.id, m.url);
+        else if (m.kind === 'files') filesRequest(win, m.id, m.op, m.a, m.b);
         else if (m.kind === 'open') openDialog(win, m.id, parseFilter(m.filter), m.multi);
         else saveDialog(win, m.id, m.name, parseFilter(m.filter));
         break;
       case 'open_with': openWith(m.path); break;
+      case 'open_url': openUrl(win, m.url); break;
       case 'settings': if (win.settings) applySetting(m.key, m.value); break;
       case 'export': if (win.export) exportFiles(win, m.paths); break;
       case 'show': if (win.export) showInBrowser(win, m.mime, m.bytes, m.print); break;
@@ -937,6 +942,152 @@
     close.addEventListener('click', (e) => { e.stopPropagation(); remove(); });
     t.addEventListener('click', () => { remove(); if (onClick) onClick(); else if (win.proc) focusWin(win); });
     setTimeout(remove, TOAST_MS);
+  }
+
+  // --- Network (H1): reads through the host, a site at a time with consent ---
+  // An app with "net:fetch" asks for a URL; the host asks the user once per site
+  // ("Engedélyezem" is kept in settings.json net_sites, which the Settings app
+  // can only shrink). GET only, no cookies or referrer, at most NET_MAX bytes and
+  // NET_MS; text formats only. With net_proxy set, the request goes through that
+  // server (for sites that do not let a page from file:// read them). The answer
+  // is "HTTP <code>\n<final URL>\n<content type>\n\n" + body; NET_ERROR (-9) when
+  // the request did not reach an answer (offline, refused, or not allowed by the site).
+  const NET_MAX = 5 * 1024 * 1024;
+  const NET_MS = Number(params.get('netms')) || 20_000;
+  const NET_ERROR = -9;
+  // Text formats, and pictures (H2: a news article's pictures, when the user turns them on).
+  const NET_TYPES = /^(text\/|application\/(rss\+xml|atom\+xml|rdf\+xml|xml|xhtml\+xml|json|feed\+json)$|image\/(png|jpeg|webp|gif)$)/i;
+
+  /** settings.json net_sites: "app=host,host;app=host" (the settings file is flat). */
+  function parseSites(text) {
+    const out = {};
+    for (const part of String(text || '').split(';')) {
+      const [app, hosts] = part.split('=');
+      if (app && hosts) out[app.trim()] = hosts.split(',').map((h) => h.trim()).filter(Boolean);
+    }
+    return out;
+  }
+  function sitesText(map) {
+    return Object.keys(map).sort().filter((a) => map[a].length).map((a) => `${a}=${map[a].join(',')}`).join(';');
+  }
+
+  function netSite(url) {
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (u.username || u.password) return null;
+    return u;
+  }
+
+  /** Whether the app may read from this host: asked once (Nem / Csak most / Engedélyezem). */
+  async function netAllowed(win, u) {
+    const m = win.app.manifest;
+    const host = u.hostname.toLowerCase();
+    const sites = parseSites(state.settings.net_sites)[m.id] || [];
+    if (sites.includes(host) || (win.netOnce && win.netOnce.has(host))) return true;
+    // One question at a time per window (a refresh asks for many feeds at once).
+    win.netAsking = (win.netAsking || Promise.resolve()).then(async () => {
+      const again = parseSites(state.settings.net_sites)[m.id] || [];
+      if (again.includes(host) || (win.netOnce && win.netOnce.has(host))) return true;
+      if (win.netRefused && win.netRefused.has(host)) return false;
+      const plain = u.protocol === 'http:' ? ' ' + T('A kapcsolat titkosítatlan (http).') : '';
+      const answer = await window.FluxDialogs.confirm({
+        title: T('{0} — internet', appName(m)),
+        message: T('A(z) „{0}” app adatokat szeretne letölteni erről a webhelyről: {1}', appName(m), host) + plain,
+        buttons: [
+          { label: T('Nem'), value: 'no' },
+          { label: T('Csak most'), value: 'once' },
+          { label: T('Engedélyezem'), value: 'always', primary: true },
+        ],
+        cancelValue: 'no',
+      });
+      if (answer === 'always') {
+        const all = parseSites(state.settings.net_sites);
+        all[m.id] = [...new Set([...(all[m.id] || []), host])].sort();
+        // Straight into the settings (validSetting only lets apps shrink the list).
+        const text = sitesText(all);
+        state.settings = { ...state.settings, net_sites: text };
+        await applySetting('net_sites', text);
+      } else if (answer === 'once') {
+        (win.netOnce = win.netOnce || new Set()).add(host);
+      } else {
+        (win.netRefused = win.netRefused || new Set()).add(host);
+      }
+      return answer !== 'no';
+    });
+    return win.netAsking;
+  }
+
+  function netRequest(win, id, url) {
+    later(async () => {
+      try {
+        if (!win.app.manifest.net) throw new FsError(ST.DENIED);
+        const u = netSite(url);
+        if (!u || url.length > 2000) throw new FsError(ST.INVALID);
+        if (!(await netAllowed(win, u))) throw new FsError(ST.DENIED);
+        done(win, id, ST.OK, await netFetch(u));
+      } catch (err) {
+        if (!(err instanceof FsError)) console.warn(`[${win.app.manifest.id}] net`, err);
+        done(win, id, err instanceof FsError ? err.status : NET_ERROR);
+      }
+    });
+  }
+
+  async function netFetch(u) {
+    const proxy = state.settings.net_proxy || '';
+    const target = proxy ? proxy + encodeURIComponent(u.href) : u.href;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), NET_MS);
+    try {
+      let r;
+      try {
+        r = await fetch(target, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'follow', signal: ctl.signal });
+      } catch {
+        throw new FsError(NET_ERROR);
+      }
+      const type = (r.headers.get('content-type') || '').split(';')[0].trim();
+      if (type && !NET_TYPES.test(type)) throw new FsError(ST.INVALID);
+      const declared = Number(r.headers.get('content-length') || 0);
+      if (declared > NET_MAX) throw new FsError(ST.INVALID);
+      const parts = [];
+      let n = 0;
+      const reader = r.body.getReader();
+      for (;;) {
+        const { done: end, value } = await reader.read();
+        if (end) break;
+        n += value.length;
+        if (n > NET_MAX) { ctl.abort(); throw new FsError(ST.INVALID); }
+        parts.push(value);
+      }
+      const head = enc.encode(`HTTP ${r.status}\n${proxy ? u.href : r.url || u.href}\n${type}\n\n`);
+      const out = new Uint8Array(head.length + n);
+      out.set(head, 0);
+      let at = head.length;
+      for (const p of parts) { out.set(p, at); at += p.length; }
+      return out;
+    } catch (err) {
+      if (err instanceof FsError) throw err;
+      throw new FsError(NET_ERROR); // timeout or a broken connection
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Opens a web page in a new browser tab (user-initiated, e.g. "the original article"). */
+  function openUrl(win, url) {
+    const u = netSite(url);
+    if (!u || !win.app.manifest.net) return;
+    // With 'noopener' window.open always returns null, so a blocked pop-up could not be
+    // told apart. Instead: an empty tab, cut from this page, then sent on (the page's
+    // referrer policy is no-referrer, so the site does not learn where it came from).
+    const go = () => {
+      const w = window.open('about:blank', '_blank');
+      if (!w) return false;
+      try { w.opener = null; w.location.replace(u.href); } catch { try { w.close(); } catch {} return false; }
+      return true;
+    };
+    // Blocked as a pop-up: one click on the notice opens it.
+    if (!go()) toast(win, T('Megnyitás új lapon'), u.hostname, null, go);
   }
 
   // --- Audio (Z3c): one <audio> element per window, the browser decodes ---
@@ -1390,6 +1541,31 @@
     if (win.hangEl) { win.hangEl.remove(); win.hangEl = null; }
   }
 
+  /** A copy from an app; a secret one (a password) is wiped after a while (J1). */
+  const CLIP_MS = Number(params.get('clip')) || 30_000;
+  let clipToken = 0;
+  let clipWipe = null;
+  function copyClip(text, secret) {
+    const token = ++clipToken;
+    clipWipe = null;
+    copyText(text);
+    if (!secret) return;
+    setTimeout(() => {
+      if (clipToken !== token) return; // something else was copied from FluxOS since
+      clipWipe = token;
+      wipeClip();
+    }, CLIP_MS);
+  }
+  /** The browser lets a page write the clipboard only while it has the focus: else on the next focus. */
+  async function wipeClip() {
+    if (clipWipe === null || clipWipe !== clipToken) return;
+    try {
+      await navigator.clipboard.writeText('');
+      clipWipe = null;
+    } catch { /* not focused now: tried again on focus */ }
+  }
+  window.addEventListener('focus', () => { wipeClip(); });
+
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return; } catch { /* fall back */ }
     const ta = document.createElement('textarea');
@@ -1416,6 +1592,13 @@
   const PERM_SETTINGS = 'system:settings';
   const PERM_EXPORT = 'files:export';
   const PERM_BACKUP = 'system:backup';
+  /** An app's own data inside the vault (J1): "@secret/…" paths, see vaultOwnPath. */
+  const PERM_SECRET = 'vault:data';
+  /** Network reads through the host, one site at a time with the user's consent (H1). */
+  const PERM_NET = 'net:fetch';
+  const SECRET = '@secret';
+  /** The vault folder that holds the apps' own data; hidden from everyone else. */
+  const APPS_DIR = '.apps';
   const EV_SETTINGS_CHANGED = 12;
   const TRASH_DIR = '.lomtar';
   const EV_FILES_DONE = 9;
@@ -1431,7 +1614,7 @@
     if (!Array.isArray(perms)) throw new Error(T('a permissions lista kell legyen'));
     let lvl = 0;
     for (const p of perms) {
-      if (p === PERM_SETTINGS || p === PERM_EXPORT || p === PERM_BACKUP) continue;
+      if (p === PERM_SETTINGS || p === PERM_EXPORT || p === PERM_BACKUP || p === PERM_SECRET || p === PERM_NET) continue;
       const i = LEVELS.indexOf(p);
       if (i < 0) throw new Error(T('ismeretlen engedély: {0}', p));
       lvl = Math.max(lvl, i + 1);
@@ -1459,7 +1642,9 @@
       T('A(z) „{0}” app fájlokat szeretne kiadni a gépre: letöltésként, vagy megnyitva és nyomtatva a böngészőben.', appName(m)));
     const backupOk = m.backup && await resolveExtra(m, PERM_BACKUP,
       T('A(z) „{0}” app biztonsági mentést szeretne készíteni a teljes FluxOS-mappáról (dokumentumok és appadatok), és vissza is állíthatna egy mentést új mappába.', appName(m)));
-    return { level, settings: !!settings, exportOk: !!exportOk, backupOk: !!backupOk };
+    const secretOk = m.secret && await resolveExtra(m, PERM_SECRET,
+      T('A(z) „{0}” app a széfben szeretné tárolni a saját adatait (például jelszavakat). Ezeket csak ez az app látja, és csak nyitott széf mellett.', appName(m)));
+    return { level, settings: !!settings, exportOk: !!exportOk, backupOk: !!backupOk, secretOk: !!secretOk };
   }
 
   /** A permission beyond the files: level (asked once, remembered on "Engedélyezem"). */
@@ -1523,6 +1708,13 @@
     if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
     if (key === 'notify_system') return typeof value === 'boolean';
     if (key === 'vault_lock_minutes') return [5, 10, 30].includes(value);
+    if (key === 'net_proxy') return value === '' || (typeof value === 'string' && value.length <= 300 && /^https:\/\/[^\s]+$/.test(value));
+    if (key === 'net_sites') {
+      // Only taking sites away: a site is added only by the user's answer to the host's own question.
+      if (typeof value !== 'string' || value.length > 20000) return false;
+      const now = parseSites(state.settings.net_sites);
+      return Object.entries(parseSites(value)).every(([app, list]) => list.every((h) => (now[app] || []).includes(h)));
+    }
     return false;
   }
 
@@ -1668,8 +1860,30 @@
     if (op === OP.BACKUP) return createBackup(win);
     if (op === OP.RESTORE) return restoreBackup(win);
     if (op >= OP.VAULT_STATUS && op <= OP.VAULT_PASSWORD) return vaultOp(win, op);
+    // "@secret/…": the app's own folder in the vault. Only that app reaches it, and
+    // nothing else reaches it (Files included): see the APPS_DIR checks below.
+    const isSecret = (p) => p === SECRET || p.startsWith(SECRET + '/');
+    let own = false;
+    let ownRoot = false;
+    if (isSecret(rawA)) {
+      if (!win.secret) throw new FsError(ST.DENIED);
+      if (![OP.READ, OP.RANGE_READ, OP.WRITE, OP.LIST, OP.STAT, OP.MKDIR, OP.MOVE, OP.COPY, OP.TRASH].includes(op)) throw new FsError(ST.INVALID);
+      const rest = rawA === SECRET ? '' : rawA.slice(SECRET.length + 1);
+      if (rest && safePath(rest) === null) throw new FsError(ST.INVALID);
+      rawA = `${VAULT}/${APPS_DIR}/${win.app.manifest.id}${rest ? '/' + rest : ''}`;
+      own = true;
+      ownRoot = !rest;
+      if (op === OP.MOVE || op === OP.COPY) {
+        const t = dec.decode(b);
+        if (!isSecret(t) || t === SECRET || safePath(t.slice(SECRET.length + 1)) === null) throw new FsError(ST.INVALID);
+        b = enc.encode(`${VAULT}/${APPS_DIR}/${win.app.manifest.id}/${t.slice(SECRET.length + 1)}`);
+      }
+    } else if ((op === OP.MOVE || op === OP.COPY) && isSecret(dec.decode(b))) {
+      throw new FsError(ST.INVALID);
+    }
     const a = sharedPath(rawA, op === OP.LIST);
     if (a === null) throw new FsError(ST.INVALID);
+    const appsArea = (p) => p !== null && (p === `${VAULT}/${APPS_DIR}` || p.startsWith(`${VAULT}/${APPS_DIR}/`));
     const mutating = [OP.WRITE, OP.MKDIR, OP.MOVE, OP.COPY, OP.TRASH].includes(op);
     const need = (ok) => { if (!ok) throw new FsError(ST.DENIED); };
     let to = null;
@@ -1678,7 +1892,11 @@
       if (to === null) throw new FsError(ST.INVALID);
     }
 
-    switch (op) {
+    // The apps' vault area: only through "@secret/", never by its real path.
+    if (!own && (appsArea(a) || appsArea(to))) throw new FsError(ST.DENIED);
+    if (own) {
+      // Its own folder: everything allowed there (the vault is opened on access as usual).
+    } else switch (op) {
       case OP.READ: need(canRead(win, a)); break;
       case OP.RANGE_READ: need(canRead(win, a)); break;
       case OP.STAT: need(canRead(win, a)); break;
@@ -1728,10 +1946,12 @@
           const [fs, fp] = vol(a);
           entries = await fs.entries(fp);
         } catch (e) {
-          if (a || statusOf(e) !== ST.NOT_FOUND) throw e;
-          entries = []; // files/ does not exist yet: an empty root
+          // files/ (or an app's vault folder) does not exist yet: an empty root.
+          if ((a && !(ownRoot && state.vaultExists)) || statusOf(e) !== ST.NOT_FOUND) throw e;
+          entries = [];
         }
         if (!a && win.level < 3) entries = entries.filter((e) => e.name !== TRASH_DIR);
+        if (a === VAULT) entries = entries.filter((e) => e.name !== APPS_DIR);
         out = enc.encode(listing(entries));
         break;
       }
@@ -2062,7 +2282,10 @@
 
   /** VAULT_* requests: only for apps that manage files (the Files app). */
   async function vaultOp(win, op) {
-    if (win.level < 3) throw new FsError(ST.DENIED);
+    // Apps with their own vault data (J2) may ask whether it is open, open it and lock it;
+    // making a vault and changing its password stay with Files.
+    const own = win.secret && [OP.VAULT_STATUS, OP.VAULT_UNLOCK, OP.VAULT_LOCK].includes(op);
+    if (win.level < 3 && !own) throw new FsError(ST.DENIED);
     switch (op) {
       case OP.VAULT_STATUS:
         return enc.encode(!state.vaultExists ? 'none' : state.vault ? 'unlocked' : 'locked');

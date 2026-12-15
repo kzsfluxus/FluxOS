@@ -1,0 +1,12 @@
+{
+  "id": "news",
+  "name": "Hírolvasó",
+  "names": { "en": "News", "de": "Nachrichten", "fr": "Actualités" },
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "abi": 2,
+  "entry": "app.wasm",
+  "window": { "width": 1180, "height": 720 },
+  "permissions": ["net:fetch"],
+  "handles": [{ "ext": ["opml"], "name": "Hírforrás-lista" }]
+}

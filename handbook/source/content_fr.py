@@ -12,7 +12,7 @@ META = {
     "title": "Manuel de FluxOS",
     "subtitle": "Manuel d’utilisation",
     "tagline": "Un système d’exploitation de poche qui fonctionne depuis un dossier, dans le navigateur",
-    "status": "État : 13 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré, tâches, archives zip, musique, livres numériques",
+    "status": "État : 15 décembre 2026 · applications bureautiques, export PDF, quatre langues, téléchargement, sauvegarde, recherche, coffre chiffré, tâches, archives zip, musique, livres numériques, mots de passe, actualités",
     "footer": "FluxOS — manuel d’utilisation",
     "contents": "Sommaire",
     "figure": "Figure {n} – {text}",
@@ -27,7 +27,7 @@ DOC = [
     ("p", "FluxOS est un petit environnement de travail portable : un dossier que vous pouvez garder sur une clé USB, un disque "
           "externe ou le disque de n’importe quel ordinateur, et que vous lancez dans votre navigateur. Il possède son propre "
           "bureau, ses fenêtres et ses applications : un gestionnaire de fichiers, un bloc-notes, un agenda, un éditeur "
-          "d’images, une calculatrice, un tableur, un traitement de texte, un outil de recherche, une liste de tâches, un gestionnaire d’archives, un lecteur de musique et une liseuse de livres numériques. Rien à installer, et votre travail reste dans le "
+          "d’images, une calculatrice, un tableur, un traitement de texte, un outil de recherche, une liste de tâches, un gestionnaire d’archives, un lecteur de musique, une liseuse de livres numériques, un gestionnaire de mots de passe et un lecteur d’actualités. Rien à installer, et votre travail reste dans le "
           "dossier : emportez la clé USB sur un autre ordinateur et reprenez là où vous vous étiez arrêté."),
     ("p", "Les applications sont isolées les unes des autres : elles n’accèdent qu’à ce que vous avez autorisé, et aucun "
           "fichier ne sort de FluxOS vers votre ordinateur sans que vous le demandiez (téléchargement, impression)."),
@@ -108,7 +108,8 @@ DOC = [
     ("p", "Les types d’autorisation sont : <i>lire</i> les documents, les <i>lire et les modifier</i>, les <i>gérer</i> (y "
           "compris la corbeille), <i>modifier les paramètres</i> et la <i>sauvegarde</i> (ces deux-là sont demandées par "
           "l’application Paramètres), ainsi que <i>transmettre des fichiers à l’ordinateur</i> (téléchargement, ouverture et "
-          "impression dans le navigateur)."),
+          "impression dans le navigateur). Une application qui utilise Internet (Actualités) ne demande pas au démarrage, "
+          "mais pour chaque site, avant le premier téléchargement."),
     ("h2", "Ouvrir et enregistrer, « Ouvrir avec »"),
     ("p", "Les applications utilisent les fenêtres d’ouverture et d’enregistrement propres à FluxOS, qui affichent le dossier "
           "Documents. Dans Fichiers, double-cliquez sur un fichier pour l’ouvrir dans l’application correspondante ; si "
@@ -279,6 +280,32 @@ DOC = [
         'Les livres protégés contre la copie (DRM) ne peuvent pas être ouverts. Les polices et la mise en forme propres au livre (CSS) ne sont pas utilisées : le texte s’affiche de façon simplifiée, dans la police choisie. Parmi les images, JPEG et PNG sont affichés ; les autres sont remplacées par leur description.',
     ]),
 
+    ('app', 'Mots de passe', 'Conserver vos mots de passe dans le coffre chiffré, avec un générateur de mots de passe.'),
+    ('shot', 'app:passwords.png', 'Mots de passe : les dossiers à gauche, les entrées au milieu, le détail de l’entrée sélectionnée à droite'),
+    ('shot', 'app:passwords-edit.png', 'Pendant la modification : le générateur de mots de passe', {'max_h': 8.5}),
+    ("bullets", [
+        'Les mots de passe sont conservés dans le <b>coffre</b> : aucune autre application ne les voit, pas même Fichiers. Pour cela, Mots de passe demande une autorisation au premier démarrage. S’il n’y a pas encore de coffre, créez-le dans Fichiers (voir plus haut : Le coffre) ; s’il est verrouillé, Mots de passe propose de l’ouvrir.',
+        'Quand le coffre se verrouille (avec <b>Verrouiller</b>, le cadenas de la barre des tâches, ou de lui-même après le délai choisi), les mots de passe disparaissent de l’écran et de la mémoire.',
+        '<b>Copier</b> : le mot de passe est copié dans le presse-papiers, et FluxOS l’en efface au bout de 30 secondes. Un double-clic sur une entrée copie aussi son mot de passe. Le nom d’utilisateur et l’adresse web ne sont pas effacés.',
+        '<b>+ Nouvelle entrée</b> et <b>Modifier</b> : nom, nom d’utilisateur, mot de passe, adresse web, dossier et note. <b>Générer un mot de passe…</b> crée un mot de passe aléatoire de la longueur et des types de caractères choisis ; la barre colorée indique la robustesse estimée du mot de passe.',
+        '<b>Importer…</b> : un fichier CSV exporté depuis Chrome, Edge, Firefox, Bitwarden ou KeePass ; les entrées déjà présentes ne sont pas ajoutées une seconde fois. <b>Exporter…</b> : tous les mots de passe dans un fichier CSV, après un avertissement. Les deux fichiers CSV ne sont pas chiffrés : supprimez-les après usage.',
+        'Le navigateur ne permet pas à FluxOS de remplir les champs de connexion des sites web : copiez plutôt le mot de passe.',
+    ]),
+
+    ('app', 'Actualités', 'Les actualités des flux RSS et Atom, rangées en dossiers.'),
+    ('shot', 'app:news.png', 'Actualités : les sources et dossiers à gauche, les articles au milieu, l’article ouvert à droite'),
+    ("bullets", [
+        'Au premier lancement, quatre sources d’actualités hongroises figurent dans la liste : Telex, Válasz Online, 24.hu et Hang.hu. Vous pouvez supprimer chacune et en ajouter avec <b>Ajouter…</b>. L’adresse du site suffit (par exemple telex.hu) : l’application trouve son flux.',
+        'Actualités n’accède à Internet que par FluxOS. Avant le premier téléchargement depuis un site, FluxOS vous demande si vous l’autorisez (<b>Autoriser</b>, <b>Juste cette fois</b>, <b>Non</b>). Vous pouvez retirer ces autorisations sur la page <b>Internet</b> des Paramètres. Les sites ne reçoivent que la requête nécessaire au téléchargement, sans cookies.',
+        'Beaucoup de sites d’actualités ne se laissent pas lire directement par une page lancée depuis un dossier. La source porte alors un point orange, et un avertissement apparaît en haut. Un <b>relais</b> (proxy) aide : un serveur à vous qui télécharge la page demandée et la transmet. Indiquez son adresse sur la page Internet des Paramètres ; n’utilisez qu’un relais de confiance, car il voit chaque adresse téléchargée.',
+        'Les actualités se mettent à jour à l’ouverture de l’application, puis toutes les demi-heures, et à tout moment avec <b>Actualiser</b>. Les nombres à gauche sont les articles non lus. <b>Non lus seulement</b> masque ceux déjà lus ; <b>Tout marquer comme lu</b> marque comme lus les articles de la liste.',
+        'Cliquez sur un article pour voir son texte à droite, si la source le fournit. <b>Article original</b> l’ouvre sur le site dans un nouvel onglet du navigateur ; les liens du texte s’ouvrent de la même façon. <b>Ajouter aux favoris</b> place l’article dans la liste Favoris (l’étoile au bord droit de l’article dans la liste aussi).',
+        'Les images sont désactivées au départ. Activez-les par source avec <b>Images pour cette source</b> ; elles sont alors téléchargées aussi, et le site voit que vous avez ouvert l’article. Les images PNG, JPEG, WebP et GIF sont affichées.',
+        'Clic droit sur une source : actualiser, images oui/non, renommer, ranger dans un dossier, supprimer. Le menu <b>OPML</b> importe la liste des sources d’un autre lecteur d’actualités, ou l’enregistre ; un fichier .opml s’ouvre aussi avec Actualités depuis Fichiers.',
+        'Les articles sont conservés 30 jours, 500 au plus par source ; les favoris, jusqu’à la suppression de la source.',
+    ]),
+    ('shot', 'app:settings-internet.png', 'Paramètres › Internet : les sites autorisés pour Actualités, et le relais', {'width': 10.5}),
+
     ("app", "Photo", "Afficher des images et les retoucher simplement (PNG, JPEG). Les images sont rangées dans le dossier "
                      "Documents/Képek."),
     ("shot", "app:photo-edited.png", "Photo : pendant un recadrage ; à droite, les réglages et la taille"),
@@ -373,7 +400,7 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Annuler / rétablir"),
     ]),
 
-    ("app", "Paramètres", "La langue de FluxOS, la taille de l’interface, les notifications, le coffre, la sauvegarde et les informations sur FluxOS."),
+    ("app", "Paramètres", "La langue de FluxOS, la taille de l’interface, les notifications, le coffre, Internet, la sauvegarde et les informations sur FluxOS."),
     ("shot", "app:settings.png", "Paramètres : la langue de l’interface", {"width": 10.5}),
     ("bullets", [
         "<b>Langue :</b> hongrois, anglais (britannique), allemand ou français. Le changement s’applique immédiatement, même "
@@ -381,6 +408,7 @@ DOC = [
         "<b>Taille de l’interface :</b> de 90 à 150 %, pour les écrans à haute ou basse résolution.",
         "<b>Notifications :</b> vous pouvez faire apparaître les rappels aussi dans la zone de notification de l’ordinateur quand un autre onglet du navigateur est ouvert (la première fois, le navigateur demande une autorisation).",
         '<b>Coffre :</b> après combien de temps sans utilisation le coffre se verrouille tout seul (5, 10 ou 30 minutes).',
+        '<b>Internet :</b> quelles applications peuvent télécharger depuis quels sites (chaque autorisation peut être retirée), et l’adresse d’un relais à vous (voir Actualités).',
         "<b>Sauvegarde :</b> sauvegarder tout le dossier FluxOS dans un fichier zip sur l’ordinateur, et le restaurer à partir "
         "de celui-ci (voir le chapitre 6).",
         "<b>À propos :</b> la version et les licences des polices fournies.",
@@ -489,11 +517,12 @@ DOC = [
          "Chrome, Edge, Chromium ou un autre navigateur basé sur Chromium, sur un ordinateur de bureau ou un portable (dans "
          "Brave, seulement après avoir activé un réglage). Dans Firefox et Safari, FluxOS fonctionne en lecture seule."),
         ("Faut-il une connexion à Internet ?",
-         "Non. FluxOS charge tout depuis le dossier et n’envoie aucune donnée nulle part."),
+         "Non. FluxOS charge tout depuis le dossier. Seule l’application Actualités utilise Internet, et seulement pour les "
+         "sites que vous avez autorisés : elle ne leur envoie que la requête nécessaire au téléchargement, sans cookies."),
     ]),
     ("space", 10),
     ("h2", "Prochaines étapes"),
-    ("p", "La prochaine étape : un gestionnaire de mots de passe fondé sur le coffre."),
+    ("p", "Plus tard, à l’étude : les codes de validation en deux étapes (TOTP) dans Mots de passe."),
 ]
 
 

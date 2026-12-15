@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS user manual",
     "subtitle": "User manual",
     "tagline": "A pocket operating system that runs from a folder in your browser",
-    "status": "Status: 13 December 2026 · office apps, PDF export, four languages, downloads, backup, search, encrypted vault, to-do list, zip archives, music, e-books",
+    "status": "Status: 15 December 2026 · office apps, PDF export, four languages, downloads, backup, search, encrypted vault, to-do list, zip archives, music, e-books, passwords, news",
     "footer": "FluxOS — user manual",
     "contents": "Contents",
     "figure": "Figure {n}: {text}",
@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. What is FluxOS?"),
     ("p", "FluxOS is a small, portable working environment: a folder that you can keep on a USB stick, an external drive or "
           "the disk of any computer, and start in your browser. It has its own desktop, windows and apps: a file manager, a "
-          "notepad, a calendar, a photo editor, a calculator, a spreadsheet, a word processor, a search tool, a to-do list, an archive manager, a music player and an e-book reader. There is nothing to install, "
+          "notepad, a calendar, a photo editor, a calculator, a spreadsheet, a word processor, a search tool, a to-do list, an archive manager, a music player, an e-book reader, a password manager and a news reader. There is nothing to install, "
           "and your work stays in the folder: take the USB stick to another computer and carry on where you left off."),
     ("p", "The apps are isolated from one another: they can only reach what you have given them permission for, and files "
           "only leave FluxOS for your computer when you ask (download, print)."),
@@ -92,7 +92,8 @@ DOC = [
     ]),
     ("p", "The kinds of permission are: <i>reading</i> documents, <i>reading and changing</i> them, <i>managing</i> them "
           "(including the bin), <i>changing the settings</i> and <i>backup</i> (both asked for by the Settings app), and "
-          "<i>passing files to the computer</i> (downloading, and opening and printing in the browser)."),
+          "<i>passing files to the computer</i> (downloading, and opening and printing in the browser). An app that uses the "
+          "internet (News) does not ask when it starts but for each website, before the first download from it."),
     ("h2", "Opening and saving, “Open with”"),
     ("p", "The apps use FluxOS’s own open and save dialogs, which show the Documents folder. Double-click a file in the Files "
           "app to open it in the app that belongs to it; if more than one app can open it, FluxOS asks which one to use and, "
@@ -251,6 +252,32 @@ DOC = [
         'Copy-protected (DRM) books cannot be opened. The book’s own typefaces and formatting (CSS) are not used: the text is shown in a simplified way, in the type you chose. Of the pictures, JPEG and PNG are shown; the others are replaced by their description.',
     ]),
 
+    ('app', 'Passwords', 'Keep your passwords in the encrypted vault, with a password generator.'),
+    ('shot', 'app:passwords.png', 'Passwords: folders on the left, entries in the middle, the selected entry’s details on the right'),
+    ('shot', 'app:passwords-edit.png', 'While editing: the password generator', {'max_h': 8.5}),
+    ("bullets", [
+        'The passwords are kept in the <b>vault</b>: no other app sees them, not even Files. For this, Passwords asks for permission the first time it starts. If there is no vault yet, create one in Files (see The vault above); if it is locked, Passwords offers to open it.',
+        'When the vault locks (with <b>Lock</b>, the padlock on the taskbar, or by itself after the set time), the passwords disappear from the screen and from memory.',
+        '<b>Copy</b>: the password goes onto the clipboard, and FluxOS clears it from there after 30 seconds. Double-clicking an entry also copies its password. The username and the web address are not cleared.',
+        '<b>+ New entry</b> and <b>Edit</b>: name, username, password, web address, folder and note. <b>Generate password…</b> makes a random password of the length and kinds of characters you choose; the coloured bar shows the password’s estimated strength.',
+        '<b>Import…</b>: a CSV file exported from Chrome, Edge, Firefox, Bitwarden or KeePass; entries already there are not added again. <b>Export…</b>: every password into a CSV file, after a warning. Both CSV files are unencrypted, so delete them after use.',
+        'The browser does not let FluxOS fill in websites’ login fields: copy the password across instead.',
+    ]),
+
+    ('app', 'News', 'News from RSS and Atom feeds, arranged in folders.'),
+    ('shot', 'app:news.png', 'News: the sources and folders on the left, the articles in the middle, the open article on the right'),
+    ("bullets", [
+        'When you first open it, four Hungarian news sources are listed: Telex, Válasz Online, 24.hu and Hang.hu. You can delete any of them and add new ones with <b>Add…</b>. The website’s address is enough (for example telex.hu): the app finds its feed.',
+        'News reaches the internet only through FluxOS. Before the first download from a website, FluxOS asks whether you allow it (<b>Allow</b>, <b>Just this time</b>, <b>No</b>). You can withdraw these permissions on the <b>Internet</b> page of Settings. The websites receive only the request needed for the download, without cookies.',
+        'Many news sites do not let a page running from a folder read them directly. The source then has an orange dot beside it, and a warning appears at the top. A <b>proxy</b> helps here: a server of your own that downloads the page asked for and passes it on. Enter its address on the Internet page of Settings; only use one you trust, as it sees every address downloaded.',
+        'The news is refreshed when you open the app, then every half hour, and at any time with <b>Refresh</b>. The numbers on the left are the unread articles. <b>Unread only</b> hides those already read; <b>Mark all read</b> marks the articles in the list as read.',
+        'Click an article to see its text on the right, if the source provides it. <b>Original article</b> opens it on the website in a new browser tab; links in the text open the same way. <b>Star</b> puts the article on the Starred list (so does the star at the right edge of the article in the list).',
+        'Pictures are off by default. Turn them on per source with <b>Pictures for this source</b>; the pictures are then downloaded too, so the website can see that you opened the article. PNG, JPEG, WebP and GIF pictures are shown.',
+        'Right-click a source to refresh it, turn its pictures on or off, rename it, put it in a folder or delete it. The <b>OPML</b> menu brings in the list of sources from another news reader, or saves it; an .opml file can also be opened with News from Files.',
+        'Articles are kept for 30 days, at most 500 per source; starred ones until you delete the source.',
+    ]),
+    ('shot', 'app:settings-internet.png', 'Settings › Internet: the websites allowed for News, and the proxy', {'width': 10.5}),
+
     ("app", "Photo", "View pictures and make simple edits (PNG, JPEG). Pictures are kept in the Documents/Képek folder."),
     ("shot", "app:photo-edited.png", "Photo: cropping; adjustments and size on the right"),
     ("bullets", [
@@ -334,7 +361,7 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
     ]),
 
-    ("app", "Settings", "The FluxOS language, the interface size, notifications, the vault, backup, and information about FluxOS."),
+    ("app", "Settings", "The FluxOS language, the interface size, notifications, the vault, the internet, backup, and information about FluxOS."),
     ("shot", "app:settings.png", "Settings: the interface language", {"width": 10.5}),
     ("bullets", [
         "<b>Language:</b> Hungarian, English (British), German or French. The change applies at once, even in apps that are "
@@ -342,6 +369,7 @@ DOC = [
         "<b>Interface size:</b> 90–150%, for high- or low-resolution screens.",
         "<b>Notifications:</b> you can have reminders also appear in the computer’s notification area when another browser tab is open (the first time, the browser asks for permission).",
         '<b>Vault:</b> how long the vault may stay unused before it locks itself (5, 10 or 30 minutes).',
+        '<b>Internet:</b> which apps may download from which websites (each can be withdrawn), and the address of a proxy of your own (see News).',
         "<b>Backup:</b> back up the whole FluxOS folder to a zip file on the computer, and restore from it (see chapter 6).",
         "<b>About:</b> the version and the licences of the fonts included.",
         "Changing the language does not change the content of your documents or the file formats.",
@@ -441,9 +469,10 @@ DOC = [
          "Chrome, Edge, Chromium or another Chromium-based browser on a desktop or laptop computer (in Brave only after "
          "turning on a setting). In Firefox and Safari FluxOS runs read-only."),
         ("Do I need the internet?",
-         "No. FluxOS loads everything from the folder and does not send any data anywhere."),
+         "No. FluxOS loads everything from the folder. Only News uses the internet, and only for the websites you have "
+         "allowed: it sends them nothing but the request needed for the download, without cookies."),
     ]),
     ("space", 10),
     ("h2", "Coming next"),
-    ("p", "The next step: a password manager built on the vault."),
+    ("p", "Later, under consideration: two-step verification codes (TOTP) in Passwords."),
 ]

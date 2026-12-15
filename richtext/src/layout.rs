@@ -1,4 +1,5 @@
-//! Lays a chapter out into pages for the current settings and window size.
+//! Lays a chapter out into pages for the current settings and window size
+//! (or on one long page, for scrolling).
 //! Text is laid out with egui (wrapping, fonts); paragraphs are split between
 //! pages at line boundaries. A reading position is (block, character), so it
 //! survives a change of font size or window size.
@@ -269,10 +270,29 @@ pub fn page_of(pages: &[Page], pos: Pos) -> usize {
     pages.iter().rposition(|pg| pg.start <= pos).unwrap_or(0)
 }
 
+/// Lays a chapter out on one long page `width` wide, for scrolling (an article);
+/// returns the page and its height.
+pub fn lay_out_long(ctx: &egui::Context, ch: &Chapter, s: &Settings, width: f32, image_size: &mut dyn FnMut(&str) -> Option<(f32, f32)>) -> (Page, f32) {
+    let page = paginate(ctx, ch, s, Vec2::new(width, 1.0e7), image_size).into_iter().next().unwrap_or(Page { items: vec![], start: Pos::default() });
+    let height = page
+        .items
+        .iter()
+        .map(|it| match it {
+            Item::Text { y, g0, g1, .. } => y + (g1 - g0),
+            Item::Image { rect, .. } | Item::Row { rect, .. } => rect.max.y,
+            Item::Rule { y, .. } => *y,
+        })
+        .fold(0.0, f32::max);
+    (page, height)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::parse;
+    
+    fn parse(xhtml: &str, _base: &str) -> Chapter {
+        crate::content::parse_xhtml(xhtml, &|h| Some((h.to_string(), None)))
+    }
 
     fn chapter(n: usize) -> Chapter {
         let body: String = (0..n).map(|i| format!("<p>{i}. bekezdés: {}</p>", "Hosszú mondat a könyvtárról, olvasásról és a csendről. ".repeat(6))).collect();
@@ -345,6 +365,18 @@ mod tests {
             let img = pages.iter().flat_map(|p| &p.items).find_map(|i| if let Item::Image { rect, .. } = i { Some(*rect) } else { None }).unwrap();
             assert!(img.width() <= 400.5 && img.height() <= 300.0);
             assert!(pages.iter().flat_map(|p| &p.items).any(|i| matches!(i, Item::Text { galley, .. } if galley.text().contains("[Ábra]"))));
+        });
+    }
+
+    #[test]
+    fn one_long_page_keeps_everything() {
+        let ch = chapter(20);
+        with_ctx(|ctx| {
+            let pages = paginate(ctx, &ch, &Settings::default(), Vec2::new(420.0, 500.0), &mut |_| None);
+            let (long, h) = lay_out_long(ctx, &ch, &Settings::default(), 420.0, &mut |_| None);
+            let lines = |items: &[Item]| items.iter().filter(|i| matches!(i, Item::Text { .. })).count();
+            assert!(lines(&long.items) >= ch.blocks.len() && pages.len() > 3);
+            assert!(h > 500.0 * (pages.len() - 1) as f32 * 0.8, "{h}");
         });
     }
 }

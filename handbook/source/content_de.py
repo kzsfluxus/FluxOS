@@ -9,7 +9,7 @@ META = {
     "title": "FluxOS-Handbuch",
     "subtitle": "Benutzerhandbuch",
     "tagline": "Ein Betriebssystem für die Hosentasche, das aus einem Ordner im Browser läuft",
-    "status": "Stand: 13. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor, Aufgaben, ZIP-Archive, Musik, E-Books",
+    "status": "Stand: 15. Dezember 2026 · Office-Apps, PDF-Export, vier Sprachen, Download, Sicherung, Suche, verschlüsselter Tresor, Aufgaben, ZIP-Archive, Musik, E-Books, Passwörter, Nachrichten",
     "footer": "FluxOS — Benutzerhandbuch",
     "contents": "Inhalt",
     "figure": "Abbildung {n}: {text}",
@@ -24,7 +24,7 @@ DOC = [
     ("p", "FluxOS ist eine kleine, mobile Arbeitsumgebung: ein Ordner, den Sie auf einem USB-Stick, einer externen Festplatte "
           "oder der Festplatte eines beliebigen Computers aufbewahren und im Browser starten. FluxOS hat einen eigenen Desktop, "
           "eigene Fenster und Apps: eine Dateiverwaltung, einen Notizblock, einen Kalender, eine Bildbearbeitung, einen "
-          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung, eine Suche, eine Aufgabenliste, eine Archivverwaltung, einen Musikplayer und einen E-Book-Reader. Es muss nichts installiert werden, und Ihre Arbeit "
+          "Rechner, eine Tabellenkalkulation, eine Textverarbeitung, eine Suche, eine Aufgabenliste, eine Archivverwaltung, einen Musikplayer, einen E-Book-Reader, einen Passwort-Manager und einen Nachrichtenleser. Es muss nichts installiert werden, und Ihre Arbeit "
           "bleibt im Ordner: Nehmen Sie den USB-Stick an einen anderen Computer mit und machen Sie dort weiter, wo Sie "
           "aufgehört haben."),
     ("p", "Die Apps laufen voneinander abgeschirmt: Sie erreichen nur das, wofür Sie ihnen eine Berechtigung gegeben haben, "
@@ -100,7 +100,8 @@ DOC = [
     ]),
     ("p", "Es gibt folgende Berechtigungen: Dokumente <i>lesen</i>, <i>lesen und ändern</i>, <i>verwalten</i> (einschließlich "
           "des Papierkorbs), <i>Einstellungen ändern</i> und <i>Sicherung</i> (beides fragt die App Einstellungen an) sowie "
-          "<i>Dateien an den Computer übergeben</i> (Herunterladen, Öffnen und Drucken im Browser)."),
+          "<i>Dateien an den Computer übergeben</i> (Herunterladen, Öffnen und Drucken im Browser). Eine App, die das Internet "
+          "nutzt (Nachrichten), fragt nicht beim Start, sondern für jede Website vor dem ersten Download."),
     ("h2", "Öffnen und Speichern, „Öffnen mit“"),
     ("p", "Die Apps verwenden die eigenen Öffnen- und Speichern-Dialoge von FluxOS, die den Ordner Dokumente zeigen. Wenn Sie "
           "in der App Dateien auf eine Datei doppelklicken, öffnet sie die zugehörige App; können mehrere Apps sie öffnen, fragt "
@@ -270,6 +271,32 @@ DOC = [
         'Kopiergeschützte Bücher (DRM) lassen sich nicht öffnen. Die eigenen Schriften und Formatierungen (CSS) des Buches werden nicht verwendet: Der Text erscheint vereinfacht in der gewählten Schrift. Von den Bildern werden JPEG und PNG angezeigt, bei den übrigen steht ihre Beschreibung.',
     ]),
 
+    ('app', 'Passwörter', 'Passwörter im verschlüsselten Tresor aufbewahren, mit Passwortgenerator.'),
+    ('shot', 'app:passwords.png', 'Passwörter: links die Ordner, in der Mitte die Einträge, rechts die Angaben zum ausgewählten Eintrag'),
+    ('shot', 'app:passwords-edit.png', 'Beim Bearbeiten: der Passwortgenerator', {'max_h': 8.5}),
+    ("bullets", [
+        'Die Passwörter liegen im <b>Tresor</b>: Keine andere App sieht sie, auch „Dateien“ nicht. Dafür bittet „Passwörter“ beim ersten Start um eine Berechtigung. Gibt es noch keinen Tresor, legen Sie ihn in „Dateien“ an (siehe oben: Der Tresor); ist er gesperrt, bietet „Passwörter“ an, ihn zu öffnen.',
+        'Wird der Tresor gesperrt (mit <b>Sperren</b>, mit dem Schloss in der Taskleiste oder von selbst nach der eingestellten Zeit), verschwinden die Passwörter vom Bildschirm und aus dem Speicher.',
+        '<b>Kopieren</b>: Das Passwort kommt in die Zwischenablage, und FluxOS löscht es dort nach 30 Sekunden. Ein Doppelklick auf einen Eintrag kopiert ebenfalls das Passwort. Benutzername und Webadresse werden nicht gelöscht.',
+        '<b>+ Neuer Eintrag</b> und <b>Bearbeiten</b>: Bezeichnung, Benutzername, Passwort, Webadresse, Ordner und Notiz. <b>Passwort erzeugen…</b> erstellt ein zufälliges Passwort mit der gewählten Länge und den gewählten Zeichenarten; der farbige Balken zeigt die geschätzte Stärke des Passworts.',
+        '<b>Importieren…</b>: eine CSV-Datei aus dem Export von Chrome, Edge, Firefox, Bitwarden oder KeePass; bereits vorhandene Einträge werden nicht noch einmal übernommen. <b>Exportieren…</b>: alle Passwörter nach einer Warnung in eine CSV-Datei. Beide CSV-Dateien sind unverschlüsselt: Löschen Sie sie nach Gebrauch.',
+        'Der Browser erlaubt FluxOS nicht, Anmeldefelder auf Webseiten auszufüllen: Übertragen Sie das Passwort durch Kopieren.',
+    ]),
+
+    ('app', 'Nachrichten', 'Nachrichten aus RSS- und Atom-Feeds, in Ordnern geordnet.'),
+    ('shot', 'app:news.png', 'Nachrichten: links die Quellen und Ordner, in der Mitte die Artikel, rechts der geöffnete Artikel'),
+    ("bullets", [
+        'Beim ersten Start stehen vier ungarische Nachrichtenquellen in der Liste: Telex, Válasz Online, 24.hu und Hang.hu. Sie können jede davon löschen und mit <b>Hinzufügen…</b> neue hinzufügen. Die Adresse der Website genügt (zum Beispiel telex.hu): Die App sucht ihren Feed.',
+        'Nachrichten erreicht das Internet nur über FluxOS. Vor dem ersten Download von einer Website fragt FluxOS, ob Sie sie erlauben (<b>Erlauben</b>, <b>Nur dieses Mal</b>, <b>Nein</b>). Diese Erlaubnisse können Sie auf der Seite <b>Internet</b> der Einstellungen widerrufen. Die Websites erhalten nur die für den Download nötige Anfrage, ohne Cookies.',
+        'Viele Nachrichtenseiten lassen sich von einer Seite, die aus einem Ordner läuft, nicht direkt lesen. Dann steht neben der Quelle ein orangefarbener Punkt, und oben erscheint ein Hinweis. Hier hilft ein <b>Proxy</b>: ein eigener Server, der die angefragte Seite herunterlädt und weitergibt. Seine Adresse geben Sie auf der Seite Internet der Einstellungen an; nehmen Sie nur einen, dem Sie vertrauen, denn er sieht jede heruntergeladene Adresse.',
+        'Die Nachrichten werden beim Öffnen der App aktualisiert, danach jede halbe Stunde und jederzeit mit <b>Aktualisieren</b>. Die Zahlen links sind die ungelesenen Artikel. <b>Nur ungelesene</b> blendet bereits gelesene aus; <b>Alle gelesen</b> markiert die Artikel der Liste als gelesen.',
+        'Ein Klick auf einen Artikel zeigt rechts seinen Text, sofern die Quelle ihn liefert. <b>Originalartikel</b> öffnet ihn auf der Website in einem neuen Browser-Tab; Links im Text öffnen sich genauso. <b>Mit Stern markieren</b> setzt den Artikel auf die Liste „Mit Stern“ (ebenso der Stern am rechten Rand des Artikels in der Liste).',
+        'Bilder sind anfangs ausgeschaltet. Mit <b>Bilder bei dieser Quelle</b> schalten Sie sie je Quelle ein; dann werden die Bilder ebenfalls geladen, und die Website sieht, dass Sie den Artikel geöffnet haben. Angezeigt werden PNG, JPEG, WebP und GIF.',
+        'Rechtsklick auf eine Quelle: aktualisieren, Bilder ein/aus, umbenennen, in einen Ordner legen, löschen. Im Menü <b>OPML</b> übernehmen Sie die Quellenliste aus einem anderen Nachrichtenleser oder speichern sie; eine .opml-Datei lässt sich auch in der Dateiverwaltung mit Nachrichten öffnen.',
+        'Artikel bleiben 30 Tage erhalten, höchstens 500 je Quelle; Artikel mit Stern, bis Sie die Quelle löschen.',
+    ]),
+    ('shot', 'app:settings-internet.png', 'Einstellungen › Internet: die für Nachrichten erlaubten Websites und der Proxy', {'width': 10.5}),
+
     ("app", "Foto", "Bilder ansehen und einfach bearbeiten (PNG, JPEG). Die Bilder liegen im Ordner Dokumente/Képek."),
     ("shot", "app:photo-edited.png", "Foto: beim Zuschneiden; rechts Korrektur und Größe"),
     ("bullets", [
@@ -359,7 +386,7 @@ DOC = [
         ("Strg+Z / Strg+Y", "Rückgängig / Wiederholen"),
     ]),
 
-    ("app", "Einstellungen", "Die Sprache von FluxOS, die Größe der Oberfläche, Benachrichtigungen, der Tresor, die Sicherung und Informationen zu FluxOS."),
+    ("app", "Einstellungen", "Die Sprache von FluxOS, die Größe der Oberfläche, Benachrichtigungen, der Tresor, das Internet, die Sicherung und Informationen zu FluxOS."),
     ("shot", "app:settings.png", "Einstellungen: die Sprache der Oberfläche", {"width": 10.5}),
     ("bullets", [
         "<b>Sprache:</b> Ungarisch, Englisch (britisch), Deutsch oder Französisch. Die Änderung gilt sofort, auch in bereits "
@@ -367,6 +394,7 @@ DOC = [
         f"<b>Größe der Oberfläche:</b> 90–150{NB}%, für Bildschirme mit hoher oder niedriger Auflösung.",
         "<b>Benachrichtigungen:</b> Auf Wunsch erscheinen Erinnerungen auch im Benachrichtigungsbereich des Computers, wenn im Browser ein anderer Tab geöffnet ist (beim ersten Mal fragt der Browser nach einer Berechtigung).",
         '<b>Tresor:</b> nach wie vielen Minuten ohne Nutzung sich der Tresor selbst sperrt (5, 10 oder 30).',
+        '<b>Internet:</b> welche Apps von welchen Websites herunterladen dürfen (einzeln widerrufbar), und die Adresse eines eigenen Proxys (siehe Nachrichten).',
         "<b>Sicherung:</b> den gesamten FluxOS-Ordner in einer ZIP-Datei auf dem Computer sichern und daraus wiederherstellen "
         "(siehe Kapitel 6).",
         "<b>Info:</b> die Version und die Lizenzen der mitgelieferten Schriftarten.",
@@ -473,9 +501,10 @@ DOC = [
          "Chrome, Edge, Chromium oder einen anderen Chromium-basierten Browser auf einem Desktop-PC oder Laptop (Brave erst nach "
          "dem Einschalten einer Einstellung). In Firefox und Safari läuft FluxOS schreibgeschützt."),
         ("Brauche ich eine Internetverbindung?",
-         "Nein. FluxOS lädt alles aus dem Ordner und sendet keinerlei Daten."),
+         "Nein. FluxOS lädt alles aus dem Ordner. Nur die App Nachrichten nutzt das Internet, und nur für die Websites, die "
+         "Sie erlaubt haben: Diese erhalten nur die für den Download nötige Anfrage, ohne Cookies."),
     ]),
     ("space", 10),
     ("h2", "Was als Nächstes kommt"),
-    ("p", "Der nächste Schritt: ein Passwort-Manager auf Grundlage des Tresors."),
+    ("p", "Später, zur Überlegung: Codes für die Zwei-Faktor-Anmeldung (TOTP) in Passwörter."),
 ]

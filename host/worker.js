@@ -53,6 +53,8 @@ window.FluxRuntime = function fluxRuntime(port) {
     if (key === 'zoom') return typeof value === 'number' && value >= 0.75 && value <= 2;
     if (key === 'notify_system') return typeof value === 'boolean';
     if (key === 'vault_lock_minutes') return [5, 10, 30].includes(value);
+    if (key === 'net_proxy') return value === '' || (typeof value === 'string' && value.length <= 300 && /^https:\/\/[^\s]+$/.test(value));
+    if (key === 'net_sites') return typeof value === 'string' && value.length <= 20000;
     return false;
   }
 
@@ -95,6 +97,14 @@ window.FluxRuntime = function fluxRuntime(port) {
     utc_offset_min: () => -new Date().getTimezoneOffset(),
     set_title: (p, n) => post({ t: 'title', text: str(p, n) }),
     clipboard_set: (p, n) => post({ t: 'clipboard', text: str(p, n) }),
+    // Cryptographically secure random bytes (J2: password generator), at most 64 KiB a call.
+    random_bytes: (dst, n) => {
+      if (n > 65536) return ST.INVALID;
+      crypto.getRandomValues(new Uint8Array(ex.memory.buffer, dst, n));
+      return ST.OK;
+    },
+    // A password: the host wipes it from the clipboard after a while (J1).
+    clipboard_secret: (p, n) => post({ t: 'clipboard', text: str(p, n), secret: true }),
     quit: () => post({ t: 'quit' }),
     notify: (tp, tn, bp, bn) => post({ t: 'notify', title: str(tp, tn), body: str(bp, bn) }),
     // Alarms (Z2a): the host shows them at a local wall-clock time, even if the app is closed.
@@ -171,6 +181,20 @@ window.FluxRuntime = function fluxRuntime(port) {
     },
     system_list: (dst, cap) => copyOut(enc.encode([...system.keys()].sort().join('\n')), dst, cap),
 
+    // Network (H1): a GET through the host; the answer arrives like a files request.
+    net_fetch: (p, n) => {
+      const url = str(p, n);
+      if (!/^https?:\/\//i.test(url) || url.length > 2000) return 0;
+      const rid = nextReq++;
+      post({ t: 'request', kind: 'net', id: rid, url });
+      return rid;
+    },
+    open_url: (p, n) => {
+      const url = str(p, n);
+      if (!/^https?:\/\//i.test(url) || url.length > 2000) return ST.INVALID;
+      post({ t: 'open_url', url });
+      return ST.OK;
+    },
     // Requests get their id here, synchronously; the host runs them and answers with 'done'.
     files_request: (op, ap, an, bp, bn) => {
       const rid = nextReq++;

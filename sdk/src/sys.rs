@@ -47,6 +47,10 @@ mod raw {
         pub fn file_export(p: *const u8, n: usize) -> i32;
         pub fn browser_show(b: *const u8, bn: usize, m: *const u8, mn: usize, print: u32) -> i32;
         pub fn audio_cmd(op: u32, num: f64, p: *const u8, n: usize) -> i32;
+        pub fn clipboard_secret(p: *const u8, n: usize);
+        pub fn random_bytes(dst: *mut u8, n: usize) -> i32;
+        pub fn net_fetch(p: *const u8, n: usize) -> u32;
+        pub fn open_url(p: *const u8, n: usize) -> i32;
     }
 }
 
@@ -161,6 +165,29 @@ mod imp {
             unsafe { raw::app_launch(id.as_ptr(), id.len(), text.as_ptr(), text.len()) }
         }
 
+        /// Copies a secret (a password): the host wipes it from the clipboard after 30 s.
+        pub fn clipboard_secret(s: &str) {
+            unsafe { raw::clipboard_secret(s.as_ptr(), s.len()) }
+        }
+
+        /// Fills `buf` with cryptographically secure random bytes (the browser's
+        /// `crypto.getRandomValues`), 64 KiB at a time.
+        pub fn random_bytes(buf: &mut [u8]) {
+            for chunk in buf.chunks_mut(65536) {
+                unsafe { raw::random_bytes(chunk.as_mut_ptr(), chunk.len()) };
+            }
+        }
+
+        /// Starts a network read through the host (see `net`); 0 if the URL is refused at once.
+        pub fn net_fetch(url: &str) -> u32 {
+            unsafe { raw::net_fetch(url.as_ptr(), url.len()) }
+        }
+
+        /// Opens a web page in a new browser tab (see `net`).
+        pub fn open_url(url: &str) -> i32 {
+            unsafe { raw::open_url(url.as_ptr(), url.len()) }
+        }
+
         /// A command to the window's sound player (see `audio`).
         pub fn audio_cmd(op: u32, num: f64, text: &str) -> i32 {
             unsafe { raw::audio_cmd(op, num, text.as_ptr(), text.len()) }
@@ -207,7 +234,62 @@ mod imp {
     }
     pub fn tz_offset_min() -> i32 { 60 }
     pub fn set_title(s: &str) { TITLE.with(|t| *t.borrow_mut() = s.to_string()) }
-    pub fn clipboard_set(s: &str) { CLIPBOARD.with(|c| *c.borrow_mut() = s.to_string()) }
+    pub fn clipboard_set(s: &str) {
+        CLIPBOARD.with(|c| *c.borrow_mut() = s.to_string());
+        CLIP_SECRET.with(|c| *c.borrow_mut() = false);
+    }
+    thread_local! {
+        static CLIP_SECRET: RefCell<bool> = const { RefCell::new(false) };
+    }
+    pub fn clipboard_secret(s: &str) {
+        CLIPBOARD.with(|c| *c.borrow_mut() = s.to_string());
+        CLIP_SECRET.with(|c| *c.borrow_mut() = true);
+    }
+    /// Native builds (tests, screenshots): the operating system's randomness, via the
+    /// standard library's randomly seeded hasher (no extra dependency).
+    pub fn random_bytes(buf: &mut [u8]) {
+        use std::hash::{BuildHasher, Hasher};
+        for chunk in buf.chunks_mut(8) {
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u64(now_ms().to_bits());
+            let v = h.finish().to_le_bytes();
+            chunk.copy_from_slice(&v[..chunk.len()]);
+        }
+    }
+    thread_local! {
+        /// URL prefix → (status, answer as the host sends it).
+        static NET: RefCell<Vec<(String, i32, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+        static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    /// A network answer for URLs starting with `prefix` (tests): HTTP code, content type, body.
+    pub fn test_net_put(prefix: &str, http: u16, content_type: &str, body: &[u8]) {
+        let mut a = format!("HTTP {http}\n{prefix}\n{content_type}\n\n").into_bytes();
+        a.extend_from_slice(body);
+        NET.with(|n| n.borrow_mut().push((prefix.to_string(), 0, a)));
+    }
+    /// A network failure (status, e.g. -9) for URLs starting with `prefix` (tests).
+    pub fn test_net_fail(prefix: &str, status: i32) {
+        NET.with(|n| n.borrow_mut().push((prefix.to_string(), status, vec![])));
+    }
+    pub fn net_fetch(url: &str) -> u32 {
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            return 0;
+        }
+        // The longest matching prefix answers; nothing registered: no answer reached (-9).
+        let hit = NET.with(|n| n.borrow().iter().filter(|(p, _, _)| url.starts_with(p.as_str())).max_by_key(|(p, _, _)| p.len()).map(|(_, s, a)| (*s, a.clone())));
+        match hit {
+            Some((st, a)) => complete(st, a),
+            None => complete(-9, vec![]),
+        }
+    }
+    pub fn open_url(url: &str) -> i32 {
+        OPENED.with(|o| o.borrow_mut().push(url.to_string()));
+        0
+    }
+    /// Pages opened in a new tab so far (and forgets them).
+    pub fn test_take_opened_urls() -> Vec<String> { OPENED.with(|o| std::mem::take(&mut *o.borrow_mut())) }
+    /// Whether the last copy was a secret one (the host would wipe it).
+    pub fn test_clipboard_secret() -> bool { CLIP_SECRET.with(|c| *c.borrow()) }
     pub fn quit() {}
     pub fn host_frame_ms() -> f64 { 0.0 }
 
@@ -455,7 +537,8 @@ mod imp {
             19 => return complete(if vault == 0 { -1 } else { 0 }, vec![]),
             _ => {}
         }
-        let in_v = |p: &str| p == "@vault" || p.starts_with("@vault/");
+        // "@secret/…" (an app's own data in the vault) needs the open vault like "@vault/…".
+        let in_v = |p: &str| p == "@vault" || p.starts_with("@vault/") || p == "@secret" || p.starts_with("@secret/");
         let to_path = if matches!(op, 6 | 7) { String::from_utf8_lossy(b).into_owned() } else { String::new() };
         if in_v(a) || in_v(&to_path) {
             match vault {
@@ -463,6 +546,10 @@ mod imp {
                 1 => return complete(-8, vec![]),
                 _ => {}
             }
+        }
+        // The app's own vault folder lists (empty) before anything is written in it, like the host.
+        if op == 3 && a == "@secret" && !SHARED.with(|s| s.borrow().keys().any(|k| k.starts_with("@secret/"))) {
+            return complete(0, vec![]);
         }
         // The Downloads folder: missing until attached, and read-only (things can be copied out of it).
         let in_dl = |p: &str| p == "@downloads" || p.starts_with("@downloads/");

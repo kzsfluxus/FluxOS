@@ -23,3 +23,4 @@ megszakítva = abgebrochen
 a meghajtó csak olvasható = das Laufwerk ist schreibgeschützt
 a széf zárva van = der Tresor ist gesperrt
 ismeretlen hiba = unbekannter Fehler
+nem érhető el (nincs internet, vagy a webhely nem engedi) = nicht erreichbar (kein Internet, oder die Website erlaubt es nicht)

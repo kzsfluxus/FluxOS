@@ -8,7 +8,7 @@ META = {
     "title": "FluxOS kézikönyv",
     "subtitle": "Felhasználói kézikönyv",
     "tagline": "Zsebben hordható operációs rendszer, amely egy mappából fut a böngészőben",
-    "status": "Állapot: 2026. december 13. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf, teendők, zip-archívumok, zene, e-könyvek",
+    "status": "Állapot: 2026. december 15. · irodai appok, PDF-export, négy nyelv, letöltés a gépre, biztonsági mentés, keresés, titkosított széf, teendők, zip-archívumok, zene, e-könyvek, jelszókezelő, hírolvasó",
     "footer": "FluxOS — felhasználói kézikönyv",
     "contents": "Tartalom",
     "figure": "{n}. ábra – {text}",
@@ -22,7 +22,7 @@ DOC = [
     ("h1", "1. Mi a FluxOS?"),
     ("p", "A FluxOS egy kicsi, hordozható munkakörnyezet: egy mappa, amelyet pendrive-on, külső lemezen vagy bármelyik gép "
           "lemezén tarthatsz, és a böngészőben indíthatsz el. Saját asztala, ablakai és appjai vannak: fájlkezelő, jegyzettömb, "
-          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő, kereső, teendőlista, archívumkezelő, zenelejátszó és e-könyv-olvasó. Semmit sem kell telepíteni, és a munkád a "
+          "naptár, képszerkesztő, számológép, táblázatkezelő, szövegszerkesztő, kereső, teendőlista, archívumkezelő, zenelejátszó, e-könyv-olvasó, jelszókezelő és hírolvasó. Semmit sem kell telepíteni, és a munkád a "
           "mappában marad: ha a pendrive-ot egy másik géphez viszed, ott folytathatod, ahol abbahagytad."),
     ("p", "Az appok egymástól elszigetelten futnak: csak ahhoz férnek hozzá, amihez engedélyt adtál, és fájl csak akkor kerül "
           "ki a gépedre, ha te kéred (letöltés, nyomtatás)."),
@@ -92,7 +92,8 @@ DOC = [
     ]),
     ("p", "Az engedélyek fajtái: a dokumentumok <i>olvasása</i>, <i>olvasása és módosítása</i>, <i>kezelése</i> (a lomtárral "
           "együtt), a <i>beállítások módosítása</i> és a <i>biztonsági mentés</i> (ezeket a Beállítások app kéri), valamint a "
-          "<i>fájlok kiadása a gépre</i> (letöltés, megnyitás és nyomtatás a böngészőben)."),
+          "<i>fájlok kiadása a gépre</i> (letöltés, megnyitás és nyomtatás a böngészőben). Az internetet használó app (a Hírolvasó) "
+          "nem induláskor kér engedélyt, hanem webhelyenként, az első letöltés előtt."),
     ("h2", "Megnyitás és mentés, „Megnyitás ezzel”"),
     ("p", "Az appok a FluxOS saját megnyitási és mentési ablakát használják, amely a Dokumentumok mappát mutatja. Ha a "
           "Fájlkezelőben duplán kattintasz egy fájlra, a hozzá tartozó app nyitja meg; ha több app is meg tudja nyitni, a "
@@ -252,6 +253,32 @@ DOC = [
         'Másolásvédett (DRM-mel ellátott) könyvet nem tud megnyitni. A könyv saját betűtípusait és formázását (CSS) nem használja: egyszerűsítve, a választott betűvel jeleníti meg a szöveget. A képek közül a JPEG-et és a PNG-t mutatja meg, a többi helyén a leírásuk áll.',
     ]),
 
+    ('app', 'Jelszókezelő', 'Jelszavak tárolása a titkosított széfben, jelszógenerátorral.'),
+    ('shot', 'app:passwords.png', 'Jelszókezelő: balra a mappák, középen a bejegyzések, jobbra a kiválasztott bejegyzés adatai'),
+    ('shot', 'app:passwords-edit.png', 'Szerkesztés közben: a jelszógenerátor', {'max_h': 8.5}),
+    ("bullets", [
+        'A jelszavak a <b>széfben</b> vannak: más app nem látja őket, a Fájlkezelő sem. Ehhez a Jelszókezelő az első indításkor engedélyt kér. Ha még nincs széf, hozd létre a Fájlkezelőben (lásd fent: A széf); ha zárva van, a Jelszókezelő felkínálja a megnyitását.',
+        'Ha a széf bezárul (a <b>Zárolás</b> gombbal, a tálca lakatjával vagy magától, a beállított idő után), a jelszavak eltűnnek a képernyőről és a memóriából.',
+        '<b>Másolás</b>: a jelszó a vágólapra kerül, és a FluxOS 30 másodperc múlva letörli onnan. Egy bejegyzésre duplán kattintva is a jelszó kerül a vágólapra. A felhasználónév és a webcím nem törlődik.',
+        '<b>+ Új bejegyzés</b> és <b>Szerkesztés</b>: megnevezés, felhasználónév, jelszó, webcím, mappa és megjegyzés. A <b>Jelszó generálása…</b> véletlen jelszót készít a választott hosszal és karakterfajtákkal; a színes sáv a jelszó becsült erősségét mutatja.',
+        '<b>Importálás…</b>: CSV-fájl a Chrome, az Edge, a Firefox, a Bitwarden vagy a KeePass exportjából; a már meglévő bejegyzéseket nem veszi fel újra. <b>Exportálás…</b>: minden jelszó egy CSV-fájlba, figyelmeztetés után. Mindkét CSV-fájl titkosítatlan, ezért használat után töröld.',
+        'A böngésző nem engedi, hogy a FluxOS kitöltse a weboldalak belépőmezőit: a jelszót másolással viheted át.',
+    ]),
+
+    ('app', 'Hírolvasó', 'Hírek RSS- és Atom-hírcsatornákból, mappákba rendezve.'),
+    ('shot', 'app:news.png', 'Hírolvasó: balra a hírforrások és a mappák, középen a cikkek, jobbra a megnyitott cikk'),
+    ("bullets", [
+        'Az első indításkor négy hírforrás van a listában: a Telex, a Válasz Online, a 24.hu és a Hang.hu. Bármelyiket törölheted, és újat adhatsz hozzá a <b>Hozzáadás…</b> gombbal. Elég a webhely címe (például telex.hu): a hírcsatornáját az app megkeresi.',
+        'Az internethez a Hírolvasó a FluxOS-en keresztül fér hozzá. Minden webhely első letöltése előtt a FluxOS megkérdezi, engedélyezed-e (<b>Engedélyezem</b>, <b>Csak most</b>, <b>Nem</b>). A megadott engedélyeket a Beállítások <b>Internet</b> oldalán vonhatod vissza. A webhelyeknek csak a letöltéshez szükséges kérés megy el, sütik nélkül.',
+        'Sok hírportál nem engedi, hogy egy mappából futó oldal közvetlenül olvassa. Ilyenkor a hírforrás mellett narancssárga pont áll, fent pedig figyelmeztetés. Ezen egy <b>továbbító</b> (proxy) segít: egy saját szerver, amely letölti és továbbadja a kért oldalt. A címét a Beállítások Internet oldalán adhatod meg; csak olyat adj meg, amelyben megbízol, mert minden letöltött címet lát.',
+        'A hírek frissülnek az app megnyitásakor, utána félóránként, és a <b>Frissítés</b> gombbal bármikor. A bal oldali számok az olvasatlan cikkeket mutatják. <b>Csak az olvasatlanok</b>: a már olvasottak elrejtése; <b>Mind olvasott</b>: a listában lévő cikkek olvasottnak jelölése.',
+        'Egy cikkre kattintva jobbra megjelenik a szövege, ha a hírforrás közli. Az <b>Eredeti cikk</b> új böngészőlapon nyitja meg a webhelyen; a szövegben lévő hivatkozások is így nyílnak meg. A <b>Csillagozás</b> a cikket a Csillagozott listára teszi (a listában a cikk jobb szélén lévő csillaggal is).',
+        'A képek alapból ki vannak kapcsolva. A <b>Képek ennél a hírforrásnál</b> jelölőnégyzettel hírforrásonként bekapcsolhatod őket; ekkor a képek is letöltődnek, így a webhely látja, hogy a cikket megnyitottad. A PNG, JPEG, WebP és GIF képeket mutatja meg.',
+        'Jobb kattintás egy hírforráson: frissítés, képek, átnevezés, mappába tétel, törlés. Az <b>OPML</b> menüben a hírforrások listáját másik hírolvasóból hozhatod át, vagy elmentheted; egy .opml fájl a Fájlkezelőből is megnyitható vele.',
+        'A cikkek 30 napig maradnak meg, hírforrásonként legfeljebb 500; a csillagozottak addig, amíg a hírforrást nem törlöd.',
+    ]),
+    ('shot', 'app:settings-internet.png', 'Beállítások › Internet: a Hírolvasó engedélyezett webhelyei és a továbbító', {'width': 10.5}),
+
     ("app", "Fotó", "Képek megtekintése és egyszerű szerkesztése (PNG, JPEG). A képek a Dokumentumok/Képek mappában vannak."),
     ("shot", "app:photo-edited.png", "Fotó: vágás közben; jobbra a korrekció és a méret"),
     ("bullets", [
@@ -335,13 +362,14 @@ DOC = [
         ("Ctrl+Z / Ctrl+Y", "Visszavonás / újra"),
     ]),
 
-    ("app", "Beállítások", "A FluxOS nyelve, a felület mérete, az értesítések, a széf, a biztonsági mentés és a névjegy."),
+    ("app", "Beállítások", "A FluxOS nyelve, a felület mérete, az értesítések, a széf, az internet, a biztonsági mentés és a névjegy."),
     ("shot", "app:settings.png", "Beállítások: a felület nyelve", {"width": 10.5}),
     ("bullets", [
         "<b>Nyelv:</b> magyar, angol (brit), német vagy francia. Azonnal érvénybe lép, a már nyitott appokban is.",
         "<b>Felület mérete:</b> 90–150%, nagy vagy kis felbontású kijelzőhöz.",
         "<b>Értesítések:</b> bekapcsolhatod, hogy az emlékeztetők a gép értesítési sávjában is megjelenjenek, ha a böngészőben másik lapon vagy (az első alkalommal a böngésző engedélyt kér).",
         '<b>Széf:</b> mennyi idő után záródjon be magától a széf, ha nem használod (5, 10 vagy 30 perc).',
+        '<b>Internet:</b> mely appok mely webhelyekről tölthetnek le (egyenként visszavonható), és egy saját továbbító címe (lásd a Hírolvasónál).',
         "<b>Mentés:</b> a teljes FluxOS-mappa mentése egy zip-fájlba a gépen, és visszaállítás belőle (lásd a 6. fejezetet).",
         "<b>Névjegy:</b> a verziószám és a mellékelt betűkészletek licencei.",
         "A nyelv váltása nem változtatja meg a dokumentumaid tartalmát és a fájlformátumokat.",
@@ -439,9 +467,10 @@ DOC = [
          "Chrome, Edge, Chromium vagy más Chromium-alapú böngésző asztali gépen vagy laptopon (a Brave-ben csak egy kapcsoló "
          "bekapcsolása után). Firefoxban és Safariban a FluxOS csak olvasható módban fut."),
         ("Kell hozzá internet?",
-         "Nem. A FluxOS mindent a mappából tölt be, és semmilyen adatot nem küld sehová."),
+         "Nem. A FluxOS mindent a mappából tölt be. Internetet csak a Hírolvasó használ, és csak az általad engedélyezett "
+         "webhelyekhez: ezeknek csak a letöltéshez szükséges kérést küldi el, sütik nélkül."),
     ]),
     ("space", 10),
     ("h2", "Ami még készül"),
-    ("p", "A következő lépés: a széfre épülő jelszókezelő."),
+    ("p", "Később, megfontolásra: kétlépcsős azonosítás kódjai (TOTP) a Jelszókezelőben."),
 ]

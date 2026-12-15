@@ -46,3 +46,15 @@ A széfet a Fájlkezelőben hozhatod létre, nyithatod ki és zárhatod be. Itt 
 Automatikus zárás ennyi idő után, ha nem használod: = Lock automatically after this long without use:
 {0} perc = {0} minutes
 A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz. = The vault also locks when you close the FluxOS tab or click the padlock on the taskbar.
+# H1: Internet
+A közvetítő címe https://-sel kezdődjön, szóköz és idézőjel nélkül. = The proxy address must start with https://, without spaces or quotation marks.
+Internet = Internet
+Az appok csak a FluxOS-en keresztül, és csak azokról a webhelyekről tölthetnek le, amelyeket engedélyeztél. Amikor egy app először kér egy webhelyet, a FluxOS megkérdez. = Apps can download only through FluxOS, and only from the sites you have allowed. When an app first asks for a site, FluxOS asks you.
+Engedélyezett webhelyek = Allowed sites
+Még egyetlen app sem kapott engedélyt. = No app has been allowed yet.
+Visszavonás = Revoke
+Közvetítő szerver (nem kötelező) = Proxy server (optional)
+Sok webhely nem engedi, hogy egy mappából futó oldal olvassa. Ha van saját szervered, amely letölti és továbbadja a kért címet, itt megadhatod: a FluxOS a cím végéhez fűzi a kért oldal kódolt címét, például https://sajat.szerver.hu/tovabbit?url= = Many sites do not let a page running from a folder read them. If you have your own server that downloads and passes on the requested address, enter it here: FluxOS appends the encoded address of the requested page to it, for example https://my.server.example/forward?url=
+Közvetítő nélkül minden kérés közvetlenül a webhelyhez megy. A közvetítő minden letöltött címet lát: csak olyat adj meg, amelyben megbízol. = Without a proxy every request goes straight to the site. A proxy sees every address downloaded: only enter one you trust.
+Alkalmazás = Apply
+Hírolvasó = News

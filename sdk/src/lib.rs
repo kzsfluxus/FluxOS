@@ -21,6 +21,8 @@
 pub mod alarms;
 #[cfg(any(feature = "abi-v2", not(any(target_arch = "wasm32", fluxos_wasm_check))))]
 pub mod audio;
+#[cfg(any(feature = "abi-v2", not(any(target_arch = "wasm32", fluxos_wasm_check))))]
+pub mod net;
 pub mod canvas;
 #[cfg(any(feature = "abi-v2", not(any(target_arch = "wasm32", fluxos_wasm_check))))]
 pub mod files;

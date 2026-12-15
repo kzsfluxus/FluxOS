@@ -400,6 +400,71 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
 - **Jegyzetek:** `epub:type="noteref"` hivatkozás, vagy jegyzetként jelölt cél
   (`aside`/`footnote`) esetén a jegyzet kis ablakban jelenik meg, egyébként ugrik.
 
+### D24. Appadat a széfben (J1, a jelszókezelő alapja)
+- **Miért nem `files:manage`:** a jelszókezelőnek nem kell a teljes fájlkezelési jog.
+  Helyette `vault:data` engedély és `@secret/…` útvonalak: a host ezeket a széfben az
+  app saját mappájára képezi le (`@vault/.apps/<id>/`).
+- **Nincs új kriptográfia:** a titkosítást a meglévő széf adja (D18); a nyitás,
+  a zárás, az automatikus zárás és a mentés ugyanaz.
+- **Elkülönítés a hostban:** a `.apps` mappa a valódi útvonalán senkinek sem
+  érhető el (a Fájlkezelőnek sem), a széf listázásából kimarad, és `@secret`-ből nem
+  lehet kimásolni. Az app azonosítója a manifestből jön, nem az app adja meg.
+- **Titkos vágólap:** `clipboard_secret`; a host 30 s múlva üresre írja a vágólapot,
+  ha azóta a FluxOS nem másolt mást; fókusz nélkül a következő fókuszkor. (Tesztben
+  a `?clip=<ms>` rövidíti.)
+
+### D25. Jelszókezelő (J2)
+- **Csak `vault:data`:** nincs fájlszintű engedélye; az adatai a `@secret/jelszavak.tsv`
+  fájlban vannak (a széf titkosítja). CSV-be csak a felhasználó által kiválasztott
+  fájlt olvassa és írja (megnyitó- és mentésablak), figyelmeztetéssel.
+- **Zárás:** a FILES_CHANGED eseményre lekérdezi a széf állapotát (ehhez a `vault:data`
+  appok megkapták a 15/17/18-as kérést); zárt széfnél mindent elfelejt. A memória
+  nincs külön nullázva (Rust-stringek), a felszabadításra hagyatkozik.
+- **Generátor:** `random_bytes` (új import, a Workerben `crypto.getRandomValues`), torzítás
+  nélküli választás elutasító mintavétellel; minden választott karakterfajtából
+  legalább egy.
+- **Erősség:** egyszerű becslés (karakterkészlet × hossz, levonás az ismétlődésekre,
+  sorozatokra és gyakori szavakra); tájékoztató, nem garancia.
+- **Nem része:** weboldalak automatikus kitöltése (a böngésző nem engedi), kiszivárgott
+  jelszavak ellenőrzése (nincs hálózat), kétlépcsős kódok (TOTP: később megfontolásra,
+  mert egy helyre tenné a két tényezőt).
+
+### D26. Internet: letöltés appokból (H1, a hírolvasó alapja)
+- **Közvetlen letöltés + opcionális saját továbbító:** nincs központi szerver; ami
+  CORS-szal olvasható, azt a böngésző közvetlenül tölti le, a többit egy, a felhasználó
+  által beállított `https://` továbbító.
+- **Webhelyenkénti engedély:** a `net:fetch` csak a lehetőséget adja; minden új gépnévre
+  a host kérdez (Nem / Csak most / Engedélyezem). Az engedélyek a `net_sites`
+  beállításban vannak, lapos szövegként (a settings.json csak szöveget, számot, logikai
+  értéket tárol); appból csak szűkíthető.
+- **Szűk felület:** csak GET, sütik és hivatkozó nélkül, csak szöveges típusok és
+  (a H2 óta, a cikkek képeihez) PNG, JPEG, WebP, GIF; 5 MB és 20 s korlát. Új státuszkód: `-9` NETWORK.
+- **Eredeti cikk:** `open_url` új böngészőlapon, a FluxOS-on kívül: üres lap, `opener`
+  törlése, majd navigálás (a `noopener` mellett a `window.open` mindig `null`-t adna, így
+  nem látszana, ha a böngésző letiltotta); a host oldala `no-referrer`. Letiltott felugró
+  ablaknál értesítés, kattintásra megnyílik.
+
+### D27. Hírolvasó (H2)
+- **Csak `net:fetch`:** fájlengedélye nincs; az adatai az app saját mappájában vannak
+  (`feeds.tsv`, cikkek hírforrásonként, az olvasottság és a csillagok külön kis fájlban,
+  mert ez változik gyakran). OPML-t csak a felhasználó által kiválasztott fájlból olvas és
+  abba ír, illetve a „Megnyitás ezzel” fájlból.
+- **Hírcsatorna megkeresése:** ha a cím weboldal, a `<link rel="alternate">` hírcsatornái,
+  utána a szokásos helyek (`/feed/`, `/rss`…). A megtalált cím megmarad. Megtagadott
+  webhelynél nem próbál tovább (ugyanarra a webhelyre kérdezne újra).
+- **Formátumok:** RSS 2.0, RSS 1.0 (RDF), Atom; a hibás XML-t toleránsan olvassa. Dátum:
+  RFC 822 és ISO 8601.
+- **Közös szövegmegjelenítés:** a cikk HTML-jét az e-könyv-olvasó blokkmodellje és tördelője
+  rajzolja ki (új `fluxos-richtext` crate, a books innen használja, változatlanul); a
+  webes HTML-hez toleráns olvasó (lezáratlan elemek, HTML-entitások). A cikk egyetlen hosszú,
+  görgethető oldal.
+- **Képek:** alapból ki; hírforrásonként bekapcsolhatók, ekkor a host letölti őket (a H1
+  típusszűrője ezért a PNG/JPEG/WebP/GIF képeket is átengedi). Cikkenként legfeljebb 12, a
+  nem (még) betöltött kép kimarad a tördelésből.
+- **Megőrzés:** 30 nap az első letöltéstől, és amíg a hírcsatorna listázza; hírforrásonként
+  legfeljebb 500 cikk; a csillagozottak megmaradnak. Egy cikk HTML-je legfeljebb 200 kB.
+- **Frissítés:** megnyitáskor és félóránként, egyszerre 3 hírforrás.
+
 ## 2. Mappastruktúra az USB-n
 
 ```

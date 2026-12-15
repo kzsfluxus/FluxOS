@@ -46,3 +46,15 @@ A széfet a Fájlkezelőben hozhatod létre, nyithatod ki és zárhatod be. Itt 
 Automatikus zárás ennyi idő után, ha nem használod: = Automatisch sperren nach dieser Zeit ohne Nutzung:
 {0} perc = {0} Minuten
 A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz. = Der Tresor sperrt sich auch, wenn Sie den FluxOS-Tab schließen oder auf das Schloss in der Taskleiste klicken.
+# H1: Internet
+A közvetítő címe https://-sel kezdődjön, szóköz és idézőjel nélkül. = Die Proxy-Adresse muss mit https:// beginnen, ohne Leerzeichen und Anführungszeichen.
+Internet = Internet
+Az appok csak a FluxOS-en keresztül, és csak azokról a webhelyekről tölthetnek le, amelyeket engedélyeztél. Amikor egy app először kér egy webhelyet, a FluxOS megkérdez. = Apps können nur über FluxOS herunterladen, und nur von den Websites, die Sie erlaubt haben. Wenn eine App zum ersten Mal eine Website anfragt, fragt FluxOS Sie.
+Engedélyezett webhelyek = Erlaubte Websites
+Még egyetlen app sem kapott engedélyt. = Noch keine App hat eine Erlaubnis erhalten.
+Visszavonás = Widerrufen
+Közvetítő szerver (nem kötelező) = Proxy-Server (optional)
+Sok webhely nem engedi, hogy egy mappából futó oldal olvassa. Ha van saját szervered, amely letölti és továbbadja a kért címet, itt megadhatod: a FluxOS a cím végéhez fűzi a kért oldal kódolt címét, például https://sajat.szerver.hu/tovabbit?url= = Viele Websites lassen sich von einer Seite, die aus einem Ordner läuft, nicht lesen. Wenn Sie einen eigenen Server haben, der die angefragte Adresse herunterlädt und weitergibt, tragen Sie ihn hier ein: FluxOS hängt die kodierte Adresse der angefragten Seite an, zum Beispiel https://mein.server.example/weiter?url=
+Közvetítő nélkül minden kérés közvetlenül a webhelyhez megy. A közvetítő minden letöltött címet lát: csak olyat adj meg, amelyben megbízol. = Ohne Proxy geht jede Anfrage direkt an die Website. Ein Proxy sieht jede heruntergeladene Adresse: Tragen Sie nur einen ein, dem Sie vertrauen.
+Alkalmazás = Übernehmen
+Hírolvasó = Nachrichten

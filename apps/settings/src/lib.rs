@@ -29,6 +29,7 @@ pub enum Page {
     Size,
     Notifications,
     Vault,
+    Network,
     Backup,
     About,
 }
@@ -45,6 +46,8 @@ pub struct SettingsApp {
     restoring: Option<Pending<Restore>>,
     /// What the last backup or restore did (shown on the Backup page).
     pub backup_result: String,
+    /// The proxy address being typed (Network page).
+    pub proxy_edit: Option<String>,
 }
 
 impl SettingsApp {
@@ -253,6 +256,93 @@ impl SettingsApp {
         ui.label(RichText::new(t("A széf akkor is bezáródik, ha bezárod a FluxOS lapját, vagy a tálca lakatjára kattintasz.")).color(palette::MUTED));
     }
 
+    fn text_setting(key: &str) -> String {
+        settings::read()
+            .into_iter()
+            .find_map(|(k, v)| match (k.as_str(), v) {
+                (k2, Value::Text(t)) if k2 == key => Some(t),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// The sites each app may read from (granted by the user when the app asked).
+    pub fn net_sites() -> Vec<(String, Vec<String>)> {
+        settings::parse_sites(&Self::text_setting("net_sites"))
+    }
+
+    pub fn revoke_site(&mut self, app: &str, host: &str) {
+        let list: Vec<(String, Vec<String>)> =
+            Self::net_sites().into_iter().map(|(a, h)| { let h = if a == app { h.into_iter().filter(|x| x != host).collect() } else { h }; (a, h) }).collect();
+        let code = settings::set("net_sites", Value::Text(settings::sites_text(&list)));
+        self.report(code);
+    }
+
+    pub fn net_proxy() -> String {
+        Self::text_setting("net_proxy")
+    }
+
+    pub fn set_net_proxy(&mut self, proxy: &str) {
+        let code = settings::set("net_proxy", Value::Text(proxy.trim().to_string()));
+        if code == -2 {
+            self.status = t("A közvetítő címe https://-sel kezdődjön, szóköz és idézőjel nélkül.").into();
+            self.status_error = true;
+            return;
+        }
+        self.report(code);
+        self.proxy_edit = None;
+    }
+
+    fn network_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading(t("Internet"));
+        ui.add_space(6.0);
+        ui.label(t("Az appok csak a FluxOS-en keresztül, és csak azokról a webhelyekről tölthetnek le, amelyeket engedélyeztél. Amikor egy app először kér egy webhelyet, a FluxOS megkérdez."));
+        ui.add_space(10.0);
+        ui.label(RichText::new(t("Engedélyezett webhelyek")).strong());
+        let sites = Self::net_sites();
+        if sites.is_empty() {
+            ui.label(RichText::new(t("Még egyetlen app sem kapott engedélyt.")).color(palette::MUTED));
+        }
+        let mut revoke = None;
+        for (app, hosts) in &sites {
+            ui.add_space(4.0);
+            // The built-in reader by its name; other apps by their id.
+            let name = if app == "news" { t("Hírolvasó") } else { app.as_str() };
+            ui.label(RichText::new(name).color(palette::MUTED));
+            for h in hosts {
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    ui.label(h);
+                    if ui.small_button(t("Visszavonás")).clicked() {
+                        revoke = Some((app.clone(), h.clone()));
+                    }
+                });
+            }
+        }
+        if let Some((a, h)) = revoke {
+            self.revoke_site(&a, &h);
+        }
+        ui.add_space(14.0);
+        ui.label(RichText::new(t("Közvetítő szerver (nem kötelező)")).strong());
+        ui.label(RichText::new(t("Sok webhely nem engedi, hogy egy mappából futó oldal olvassa. Ha van saját szervered, amely letölti és továbbadja a kért címet, itt megadhatod: a FluxOS a cím végéhez fűzi a kért oldal kódolt címét, például https://sajat.szerver.hu/tovabbit?url=")).color(palette::MUTED));
+        ui.add_space(4.0);
+        let current = Self::net_proxy();
+        let mut edit = self.proxy_edit.clone().unwrap_or_else(|| current.clone());
+        let mut save = false;
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 120.0).clamp(160.0, 360.0);
+            if ui.add(egui::TextEdit::singleline(&mut edit).hint_text("https://").desired_width(w)).changed() {
+                self.proxy_edit = Some(edit.clone());
+            }
+            save = ui.add_enabled(edit.trim() != current, egui::Button::new(t("Alkalmazás"))).clicked();
+        });
+        if save {
+            self.set_net_proxy(&edit);
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new(t("Közvetítő nélkül minden kérés közvetlenül a webhelyhez megy. A közvetítő minden letöltött címet lát: csak olyat adj meg, amelyben megbízol.")).color(palette::MUTED));
+    }
+
     fn backup_page(&mut self, ui: &mut egui::Ui) {
         ui.heading(t("Biztonsági mentés"));
         ui.add_space(6.0);
@@ -322,6 +412,7 @@ impl EguiApp for SettingsApp {
             backing_up: None,
             restoring: None,
             backup_result: String::new(),
+            proxy_edit: None,
         }
     }
 
@@ -335,7 +426,7 @@ impl EguiApp for SettingsApp {
         }
         egui::Panel::left("settings-pages").resizable(false).exact_size(196.0).show(ui, |ui| {
             ui.add_space(8.0);
-            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::Notifications, t("Értesítések")), (Page::Vault, t("Széf")), (Page::Backup, t("Mentés")), (Page::About, t("Névjegy"))] {
+            for (p, label) in [(Page::Language, t("Nyelv")), (Page::Size, t("Felület mérete")), (Page::Notifications, t("Értesítések")), (Page::Vault, t("Széf")), (Page::Network, t("Internet")), (Page::Backup, t("Mentés")), (Page::About, t("Névjegy"))] {
                 if ui.add_sized([176.0, 30.0], egui::Button::selectable(self.page == p, label)).clicked() {
                     self.page = p;
                 }
@@ -352,6 +443,7 @@ impl EguiApp for SettingsApp {
             Page::Size => self.size_page(ui),
             Page::Notifications => self.notifications_page(ui),
             Page::Vault => self.vault_page(ui),
+            Page::Network => self.network_page(ui),
             Page::Backup => self.backup_page(ui),
             Page::About => self.about_page(ui),
         });
@@ -407,6 +499,23 @@ mod tests {
         a.set_notify_system(false);
         assert!(!SettingsApp::notify_system());
         raw::test_put_system("settings.json", None);
+    }
+
+    #[test]
+    fn network_sites_can_be_revoked_and_the_proxy_set() {
+        let mut a = SettingsApp::new(&egui::Context::default());
+        sys::test_put_system("settings.json", Some(br#"{"net_sites": "news=24.hu,telex.hu;other=x.hu"}"#));
+        assert_eq!(SettingsApp::net_sites(), vec![("news".to_string(), vec!["24.hu".to_string(), "telex.hu".to_string()]), ("other".to_string(), vec!["x.hu".to_string()])]);
+        a.revoke_site("news", "24.hu");
+        assert_eq!(SettingsApp::net_sites()[0].1, vec!["telex.hu".to_string()]);
+        a.revoke_site("other", "x.hu");
+        assert_eq!(SettingsApp::net_sites().len(), 1, "an app with no site left drops out");
+        a.set_net_proxy("http://nem-titkos.hu/?url=");
+        assert!(a.status_error, "http is refused");
+        a.set_net_proxy("https://sajat.szerver.hu/tovabbit?url=");
+        assert!(!a.status_error);
+        assert_eq!(SettingsApp::net_proxy(), "https://sajat.szerver.hu/tovabbit?url=");
+        sys::test_put_system("settings.json", None);
     }
 
     #[test]

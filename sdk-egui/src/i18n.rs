@@ -264,6 +264,7 @@ impl FileErrorText for fluxos_sdk::files::Error {
             Error::Cancelled => t("megszakítva"),
             Error::ReadOnly => t("a meghajtó csak olvasható"),
             Error::Locked => t("a széf zárva van"),
+            Error::Network => t("nem érhető el (nincs internet, vagy a webhely nem engedi)"),
             Error::Other(_) => t("ismeretlen hiba"),
         }
     }

@@ -22,6 +22,63 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SITE = ROOT / "build" / "testsite"
 PORT = 8765
+NET_PORT = 8766    # a "news site" that lets other pages read it (CORS)
+PLAIN_PORT = 8767  # one that does not
+
+
+FEED = b'<?xml version="1.0"?><rss version="2.0"><channel><title>Pr\xc3\xb3ba</title><item><title>H\xc3\xadr</title></item></channel></rss>'
+
+
+class NetHandler(http.server.BaseHTTPRequestHandler):
+    """Test sites for the network ABI (H1)."""
+    cors = True
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, ctype, body):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        if self.cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        import time
+        from urllib.parse import unquote
+        if self.path.startswith("/feed.xml"):
+            self.send(200, "application/rss+xml; charset=utf-8", FEED)
+        elif self.path.startswith("/missing"):
+            self.send(404, "text/html", b"nincs")
+        elif self.path.startswith("/bin"):
+            self.send(200, "application/octet-stream", b"\x00\x01....")
+        elif self.path.startswith("/pic"):
+            self.send(200, "image/png", b"\x89PNG....")
+        elif self.path.startswith("/big"):
+            self.send(200, "text/plain", b"x" * (6 * 1024 * 1024))
+        elif self.path.startswith("/slow"):
+            time.sleep(3)
+            self.send(200, "text/plain", b"late")
+        elif self.path.startswith("/proxy?url="):
+            self.send(200, "text/plain", b"PROXY " + unquote(self.path[len("/proxy?url="):]).encode())
+        else:
+            self.send(404, "text/plain", b"?")
+
+
+class PlainHandler(NetHandler):
+    cors = False
+
+
+def serve_net():
+    servers = []
+    for port, h in [(NET_PORT, NetHandler), (PLAIN_PORT, PlainHandler)]:
+        srv = socketserver.ThreadingTCPServer(("127.0.0.1", port), h)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        servers.append(srv)
+    return servers
 
 
 def serve():
@@ -235,13 +292,14 @@ def run_v2(page, logs):
                {"path": "files/b.md", "text": "# cím"}]
     for app_id, perms, exts in [("v2", ["files:write"], ["txt"]), ("v2b", [], ["md"]),
                                 ("v2c", [], ["txt"]), ("v2m", ["files:manage"], []), ("v2s", ["system:settings"], []),
-                                ("v2e", ["files:read", "files:export"], []), ("v2k", ["system:backup"], [])]:
+                                ("v2e", ["files:read", "files:export"], []), ("v2k", ["system:backup"], []),
+                                ("v2p", ["vault:data"], []), ("v2n", ["net:fetch"], [])]:
         entries += [{"path": f"apps/{app_id}/manifest.json", "text": v2_manifest(app_id, perms, exts)},
                     {"path": f"apps/{app_id}/app.wasm", "url": "/assets/v2.wasm"},
                     {"path": f"apps/{app_id}/icon.svg", "text": ICON_SVG}]
     apps = page.evaluate(MOUNT_JS, entries)
-    check(apps == ["v2", "v2b", "v2c", "v2e", "v2k", "v2m", "v2s"], f"v2 apps discovered {apps}")
-    check(page.locator("button.icon img.glyph").count() == 7, "manifest icon files shown")
+    check(apps == ["v2", "v2b", "v2c", "v2e", "v2k", "v2m", "v2n", "v2p", "v2s"], f"v2 apps discovered {apps}")
+    check(page.locator("button.icon img.glyph").count() == 9, "manifest icon files shown")
 
     def log_of(app_id, prefix, after, timeout=3000):
         tag = f"[{app_id}] {prefix}"
@@ -776,6 +834,112 @@ def run_v2(page, logs):
     check(page.evaluate("() => window.FluxOS.state.vault === null"), "locked by itself after a while without use")
     page.evaluate("() => window.FluxOS.vaultLockAfter(null)")
 
+
+    # --- network reads (H1): net:fetch, the host asks once per site; limits; the proxy; open_url
+    feed = f"http://127.0.0.1:{NET_PORT}"
+    plain = f"http://localhost:{PLAIN_PORT}"
+    check(cmd("v2", f"n {feed}/feed.xml").split()[2] == "-3", "no net:fetch → DENIED")
+    n = len(logs)
+    cmd("v2", "l v2n U", "LAUNCH")
+    check(log_of("v2n", "INIT abi2", n, 6000) is not None, "a net:fetch app starts (no question at launch)")
+    n = done_of("v2n", f"n {feed}/feed.xml")
+    page.wait_for_selector(".dlg-overlay .dlg-btn[data-value='always']")
+    msg = page.inner_text(".dlg-msg")
+    check("127.0.0.1" in msg and "http" in msg, f"the host asks for the site, and warns about http {msg!r}")
+    page.click(".dlg-btn[data-value='always']")
+    res = done_line("v2n", n) or ""
+    check(res.split()[2] == "0" and f"HTTP 200|{feed}/feed.xml|application/rss+xml||<?xml" in res and "Próba" in res, f"the answer with its status, address and type {res[:120]!r}")
+    page.wait_for_timeout(300)
+    check('"net_sites": "v2n=127.0.0.1"' in (opfs("system/settings.json") or ""), "the allowed site is kept in the settings")
+    check(cmd("v2n", f"n {feed}/missing").split(" ", 3)[3].startswith("HTTP 404"), "an HTTP error is an answer too (no new question)")
+    check(cmd("v2n", f"n {feed}/bin").split()[2] == "-2", "neither text nor a picture → INVALID")
+    check("|image/png||" in (cmd("v2n", f"n {feed}/pic") or ""), "a picture is read (for articles)")
+    check(cmd("v2n", f"n {feed}/big").split()[2] == "-2", "over 5 MB → INVALID")
+    check(cmd("v2n", f"n {feed}/slow", "DONE").split()[2] == "-9", "too slow → NET_ERROR (-9)")
+    check(cmd("v2n", "n ftp://x/y", "REQ") == "REQ 0", "not http(s) → refused at once")
+    n = done_of("v2n", f"n {plain}/feed.xml")
+    page.wait_for_selector(".dlg-overlay .dlg-btn[data-value='once']")
+    page.click(".dlg-btn[data-value='once']")
+    check(done_line("v2n", n).split()[2] == "-9", "a site that does not allow reading (no CORS) → NET_ERROR")
+    n = done_of("v2n", f"http://127.0.0.2:{NET_PORT}/feed.xml".join(["n ", ""]))
+    page.wait_for_selector(".dlg-overlay .dlg-btn[data-value='no']")
+    page.click(".dlg-btn[data-value='no']")
+    check(done_line("v2n", n).split()[2] == "-3", "a refused site → DENIED")
+    check(cmd("v2n", f"n http://127.0.0.2:{NET_PORT}/feed.xml").split()[2] == "-3" and not page.is_visible(".dlg-overlay"), "and not asked again in this window")
+    # Through a proxy (set directly here: the setting itself only takes https).
+    check(cmd("v2s", 'G net_proxy "http://nem-titkos.hu/?u="', "SET").startswith("SET") and '"net_proxy"' not in (opfs("system/settings.json") or ""), "an http proxy is not taken")
+    page.evaluate(f"() => {{ window.FluxOS.state.settings.net_proxy = '{feed}/proxy?url='; }}")
+    res = cmd("v2n", f"n {plain}/feed.xml") or ""
+    check(f"|{plain}/feed.xml|" in res and f"PROXY {plain}/feed.xml" in res, f"with a proxy the site is read through it {res[:120]!r}")
+    page.evaluate("() => { window.FluxOS.state.settings.net_proxy = ''; }")
+    # Settings can only take sites away.
+    cmd("v2s", 'G net_sites "v2n=127.0.0.1,gonosz.hu"', "SET")
+    page.wait_for_timeout(300)
+    check("gonosz.hu" not in (opfs("system/settings.json") or ""), "a site cannot be added through the settings")
+    cmd("v2s", 'G net_sites ""', "SET")
+    page.wait_for_timeout(300)
+    check('"net_sites": ""' in (opfs("system/settings.json") or ""), "but taken away")
+    n = done_of("v2n", f"n {feed}/feed.xml")
+    page.wait_for_selector(".dlg-overlay .dlg-btn[data-value='no']")
+    page.click(".dlg-btn[data-value='no']")
+    check(done_line("v2n", n).split()[2] == "-3", "after revoking, the host asks again")
+    # A page in a new tab (after the user's click in the app).
+    page.evaluate("""() => { window.__opened = []; window.__realOpen = window.open;
+        window.open = () => { const w = { opener: 1, location: { replace: (u) => window.__opened.push([w.opener, u]) } }; return w; }; }""")
+    check(cmd("v2n", "u https://pelda.hu/cikk?id=1", "OU") == "OU 0", "open_url")
+    cmd("v2", "u https://pelda.hu/masik", "OU")
+    page.wait_for_timeout(200)
+    check(page.evaluate("() => window.__opened") == [[None, "https://pelda.hu/cikk?id=1"]], "opened in a new tab, cut from FluxOS, only for a net:fetch app")
+    check(page.locator(".toast").filter(has_text="pelda.hu").count() == 0, "no 'blocked' notice when it opened")
+    page.evaluate("() => { window.open = () => null; }")
+    cmd("v2n", "u https://pelda.hu/blokkolt", "OU")
+    page.wait_for_selector(".toast:has-text('pelda.hu')", timeout=3000)
+    page.evaluate("""() => { window.open = () => { const w = { opener: 1, location: { replace: (u) => window.__opened.push([w.opener, u]) } }; return w; }; }""")
+    page.locator(".toast").filter(has_text="pelda.hu").first.click()
+    page.wait_for_timeout(200)
+    check(page.evaluate("() => window.__opened.length") == 2 and page.evaluate("() => window.__opened[1][1]") == "https://pelda.hu/blokkolt", "a blocked tab opens from the notice")
+    page.evaluate("() => { window.open = window.__realOpen; }")
+
+    # --- an app's own data in the vault (J1): "@secret/…", vault:data permission, hidden from everyone else
+    n = len(logs)
+    cmd("v2", "l v2p U", "LAUNCH")
+    page.wait_for_selector(".dlg-overlay .dlg-btn[data-value='always']")
+    msg = page.inner_text(".dlg-msg")
+    check("széfben" in msg or "vault" in msg, f"the vault:data permission is asked for, explained {msg[:60]!r}")
+    page.click(".dlg-btn[data-value='always']")
+    check(log_of("v2p", "INIT abi2", n, 6000) is not None, "the app starts")
+    n = done_of("v2p", "W @secret/jelszavak.tsv titok1")
+    form({"pw": PW3})
+    check(done_line("v2p", n).split()[2] == "0", "writing its own vault data opens the vault first")
+    check((cmd("v2p", "R @secret/jelszavak.tsv") or "").endswith("titok1"), "read back")
+    check("jelszavak.tsv" in (cmd("v2p", "L @secret") or ""), "listed")
+    check(cmd("v2p", "M @secret/régi").split()[2] == "0" and cmd("v2p", "C @secret/jelszavak.tsv @secret/régi/másolat.tsv").split()[2] == "0", "folders and copies inside it")
+    check(".apps" not in (cmd("v2m", "L @vault") or "x"), "Files does not see the apps' vault data")
+    check(cmd("v2m", "R @vault/.apps/v2p/jelszavak.tsv").split()[2] == "-3", "nor read it by its real path")
+    check(cmd("v2m", "C @vault/.apps/v2p/jelszavak.tsv kint.txt").split()[2] == "-3", "nor copy it out")
+    check(cmd("v2m", "W @vault/.apps/v2p/x.tsv y").split()[2] == "-3", "nor write into it")
+    check(cmd("v2m", "R @secret/jelszavak.tsv").split()[2] == "-3" and cmd("v2", "L @secret").split()[2] == "-3", "other apps have no @secret without the permission")
+    check(cmd("v2p", "R @vault/.apps/v2p/jelszavak.tsv").split()[2] == "-3", "the app itself only through @secret")
+    check(cmd("v2p", "R @secret/../x").split()[2] == "-2" and cmd("v2p", "C @secret/jelszavak.tsv kint.txt").split()[2] == "-2", "no way out of it")
+    check(cmd("v2p", "T @secret/régi/másolat.tsv").split()[2] == "0" and cmd("v2p", "R @secret/régi/másolat.tsv").split()[2] == "-1", "deleted (for good)")
+    page.evaluate("() => window.FluxOS.lockVault()")
+    n = done_of("v2p", "R @secret/jelszavak.tsv")
+    page.wait_for_selector(".dlg-form")
+    page.click(".dlg-form .dlg-btn[data-value='no']")
+    check(done_line("v2p", n).split()[2] == "-8", "vault left closed → LOCKED")
+    # J2: an app with its own vault data may ask whether the vault is open, open and lock it; not make one.
+    check(cmd("v2p", "v 15", "DONE").endswith(" 0 locked"), "vault status for an app with vault:data")
+    check(cmd("v2p", "v 16", "DONE").split()[2] == "-3", "but it cannot make a vault")
+    r1, r2 = cmd("v2p", "y", "RND"), cmd("v2p", "y", "RND")
+    check(r1 and r1.startswith("RND 0 ") and len(r1.split()[2]) == 32 and r1 != r2, f"secure random bytes {r1} {r2}")
+    # A copied password is wiped from the clipboard after a while (?clip=700 here).
+    page.evaluate("() => { window.__clips = []; navigator.clipboard.writeText = async (t) => { window.__clips.push(t); }; }")
+    cmd("v2p", "k jelszó-123", "KEPT")
+    page.wait_for_timeout(200)
+    check(page.evaluate("() => window.__clips") == ["jelszó-123"], "copied")
+    page.wait_for_timeout(1000)
+    check(page.evaluate("() => window.__clips") == ["jelszó-123", ""], "and wiped a little later")
+
     # --- a crash shows the app's last PANIC message
     cmd("v2m", "P", "PANIC")
     page.wait_for_selector(".win .crash")
@@ -1020,6 +1184,7 @@ def run_apps(page, ids):
 
 def main():
     httpd = serve()
+    net_servers = serve_net()
     with sync_playwright() as p:
         # A real click in the window allows sound; the tests paste commands, so the policy is relaxed.
         browser = p.chromium.launch(executable_path="/usr/bin/google-chrome",
@@ -1043,13 +1208,15 @@ def main():
             session("framebuffer ABI", run_probe)
             session("mesh mode, 2×", run_mesh, "?debug=gl", 2)
             session("mesh fallback", run_mesh_fallback, "?render=fb")
-            session("ABI v2", run_v2)
+            session("ABI v2", run_v2, "?clip=700&netms=1500")
             session("Worker: lefagyó app", run_hang, "?hang=1500")
             session("tartalék: főszál", lambda page, logs: run_probe(page, logs, "thread"), "?worker=off")
             print("[file://]")
             run_file_url(browser)
         browser.close()
     httpd.shutdown()
+    for srv in net_servers:
+        srv.shutdown()
     sys.exit(1 if check.failed else 0)
 
 
