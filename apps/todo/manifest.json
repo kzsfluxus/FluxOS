@@ -2,6 +2,7 @@
   "id": "todo",
   "name": "Teendők",
   "names": { "en": "To-do", "de": "Aufgaben", "fr": "Tâches" },
+  "category": "organize",
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,

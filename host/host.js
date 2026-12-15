@@ -362,10 +362,54 @@
     return span;
   }
 
+  /**
+   * Desktop groups, in order. An app names its group in the manifest ("category");
+   * an unknown or missing one goes to "Egyéb" (other), which comes last.
+   */
+  const CATEGORIES = [
+    ['office', 'Iroda'],
+    ['organize', 'Szervezés'],
+    ['files', 'Fájlok'],
+    ['media', 'Olvasás és média'],
+    ['system', 'Rendszer'],
+  ];
+  const OTHER = 'other';
+
+  function categoryOf(m) {
+    const c = typeof m.category === 'string' ? m.category : '';
+    return CATEGORIES.some(([id]) => id === c) ? c : OTHER;
+  }
+
   function renderDesktop() {
     const desk = $('desktop');
     desk.replaceChildren();
-    for (const app of state.apps) {
+    const groups = new Map([...CATEGORIES.map(([id]) => [id, []]), [OTHER, []]]);
+    for (const app of state.apps) groups.get(categoryOf(app.manifest)).push(app);
+    const names = new Map([...CATEGORIES, [OTHER, 'Egyéb']]);
+    for (const [id, apps] of groups) {
+      if (apps.length === 0) continue;
+      apps.sort((a, b) => appName(a.manifest).localeCompare(appName(b.manifest), window.FluxI18n ? window.FluxI18n.locale : 'hu'));
+      const g = document.createElement('section');
+      g.className = 'group';
+      g.dataset.category = id;
+      const h = document.createElement('h2');
+      h.textContent = T(names.get(id));
+      const row = document.createElement('div');
+      row.className = 'group-icons';
+      for (const app of apps) row.append(desktopIcon(app));
+      g.append(h, row);
+      desk.append(g);
+    }
+    if (state.apps.length === 0) {
+      const p = document.createElement('p');
+      p.style.cssText = 'color: var(--muted)';
+      p.textContent = T('Nincs app az apps/ mappában.');
+      desk.append(p);
+    }
+  }
+
+  function desktopIcon(app) {
+    {
       const b = document.createElement('button');
       b.className = 'icon' + (app.error ? ' broken' : '');
       b.title = app.error ? T('Hibás app: {0}', app.error) : appName(app.manifest);
@@ -374,13 +418,7 @@
       b.append(iconNode(app), n);
       b.addEventListener('dblclick', () => launch(app));
       b.addEventListener('keydown', (e) => { if (e.key === 'Enter') launch(app); });
-      desk.append(b);
-    }
-    if (state.apps.length === 0) {
-      const p = document.createElement('p');
-      p.style.cssText = 'grid-column: 1 / -1; color: var(--muted)';
-      p.textContent = T('Nincs app az apps/ mappában.');
-      desk.append(p);
+      return b;
     }
   }
 

@@ -2,6 +2,7 @@
   "id": "books",
   "name": "E-könyv-olvasó",
   "names": { "en": "Books", "de": "Bücher", "fr": "Livres" },
+  "category": "media",
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,

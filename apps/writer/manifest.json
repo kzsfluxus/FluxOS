@@ -2,6 +2,7 @@
   "id": "writer",
   "name": "Dokumentum",
   "names": { "en": "Document", "de": "Dokument", "fr": "Document" },
+  "category": "office",
   "icon": "icon.svg",
   "version": "0.2.0",
   "abi": 2,

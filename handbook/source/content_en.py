@@ -69,7 +69,7 @@ DOC = [
     # --- 3. Desktop
     ("h1", "3. The desktop and windows"),
     ("shot", "host:desktop.png", "The desktop with the apps, and the taskbar at the bottom"),
-    ("p", "The desktop shows the icons of the apps. <b>Double-click</b> an app to start it. Each app runs in its own window:"),
+    ("p", "The desktop shows the icons of the apps, in groups: Office, Organising, Files, Reading and media, System. <b>Double-click</b> an app to start it. Each app runs in its own window:"),
     ("bullets", [
         "Move a window by its <b>title bar</b>, and resize it by its <b>bottom right corner</b>.",
         "The <b>–</b> button in the title bar hides the window (the app stays on the taskbar); <b>×</b> closes it.",

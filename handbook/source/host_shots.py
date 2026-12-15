@@ -53,7 +53,7 @@ with sync_playwright() as p:
         page.screenshot(path=str(OUT / lang / "start.png"), clip=pad_clip(page.locator("#mount .card").bounding_box()))
         page.evaluate(ht.MOUNT_JS, drive(lang))
         page.wait_for_timeout(600)
-        page.set_viewport_size({"width": 1280, "height": 200})
+        page.set_viewport_size({"width": 1280, "height": 400})
         page.wait_for_timeout(300)
         page.screenshot(path=str(OUT / lang / "desktop.png"))
         page.set_viewport_size({"width": 1280, "height": 760})

@@ -69,7 +69,7 @@ DOC = [
     # --- 3. Asztal
     ("h1", "3. Az asztal és az ablakok"),
     ("shot", "host:desktop.png", "Az asztal az appokkal, alul a tálca"),
-    ("p", "Az asztalon az appok ikonjai vannak. Egy appot <b>dupla kattintással</b> indíthatsz el. Minden app saját ablakban fut:"),
+    ("p", "Az asztalon az appok ikonjai vannak, csoportokba rendezve: Iroda, Szervezés, Fájlok, Olvasás és média, Rendszer. Egy appot <b>dupla kattintással</b> indíthatsz el. Minden app saját ablakban fut:"),
     ("bullets", [
         "Az ablakot a <b>címsoránál fogva</b> mozgathatod, a <b>jobb alsó sarkánál</b> átméretezheted.",
         "A címsor <b>–</b> gombja elrejti az ablakot (az app a tálcán marad), a <b>×</b> bezárja.",

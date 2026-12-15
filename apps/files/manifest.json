@@ -2,6 +2,7 @@
   "id": "files",
   "name": "Fájlkezelő",
   "names": { "en": "Files", "de": "Dateien", "fr": "Fichiers" },
+  "category": "files",
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,

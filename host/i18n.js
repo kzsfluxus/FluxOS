@@ -112,6 +112,13 @@
     ['Mentés…', 'Saving…', 'Speichern…', 'Enregistrement…'],
     ['Mentve', 'Saved', 'Gespeichert', 'Enregistré'],
     ['Hibás app: {0}', 'Faulty app: {0}', 'Fehlerhafte App: {0}', 'Application défectueuse : {0}'],
+    // Desktop groups (the apps' manifest "category").
+    ['Iroda', 'Office', 'Büro', 'Bureautique'],
+    ['Szervezés', 'Organising', 'Organisation', 'Organisation'],
+    ['Fájlok', 'Files', 'Dateien', 'Fichiers'],
+    ['Olvasás és média', 'Reading and media', 'Lesen und Medien', 'Lecture et médias'],
+    ['Rendszer', 'System', 'System', 'Système'],
+    ['Egyéb', 'Other', 'Sonstiges', 'Autres'],
     ['Nincs app az apps/ mappában.', 'There are no apps in the apps/ folder.', 'Im Ordner apps/ gibt es keine Apps.', 'Aucune application dans le dossier apps/.'],
     ['Ez az app nem indítható:\n{0}', 'This app cannot be started:\n{0}', 'Diese App kann nicht gestartet werden:\n{0}', 'Cette application ne peut pas être lancée :\n{0}'],
     ['Nem sikerült betölteni: {0}\n{1}', 'Could not load: {0}\n{1}', 'Konnte nicht geladen werden: {0}\n{1}', 'Chargement impossible : {0}\n{1}'],

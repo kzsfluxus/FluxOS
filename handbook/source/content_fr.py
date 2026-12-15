@@ -79,7 +79,7 @@ DOC = [
     # --- 3. Bureau
     ("h1", "3. Le bureau et les fenêtres"),
     ("shot", "host:desktop.png", "Le bureau avec les applications, et la barre des tâches en bas"),
-    ("p", "Le bureau affiche les icônes des applications. <b>Double-cliquez</b> sur une application pour la lancer. Chaque "
+    ("p", "Le bureau affiche les icônes des applications, rangées par groupes : Bureautique, Organisation, Fichiers, Lecture et médias, Système. <b>Double-cliquez</b> sur une application pour la lancer. Chaque "
           "application s’ouvre dans sa propre fenêtre :"),
     ("bullets", [
         "Déplacez une fenêtre par sa <b>barre de titre</b>, et redimensionnez-la par son <b>coin inférieur droit</b>.",

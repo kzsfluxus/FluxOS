@@ -75,7 +75,7 @@ DOC = [
     # --- 3. Desktop
     ("h1", "3. Desktop und Fenster"),
     ("shot", "host:desktop.png", "Der Desktop mit den Apps, unten die Taskleiste"),
-    ("p", "Auf dem Desktop sehen Sie die Symbole der Apps. Eine App starten Sie mit einem <b>Doppelklick</b>. Jede App läuft "
+    ("p", "Auf dem Desktop sehen Sie die Symbole der Apps, in Gruppen geordnet: Büro, Organisation, Dateien, Lesen und Medien, System. Eine App starten Sie mit einem <b>Doppelklick</b>. Jede App läuft "
           "in einem eigenen Fenster:"),
     ("bullets", [
         "Ein Fenster verschieben Sie an seiner <b>Titelleiste</b>; mit der <b>rechten unteren Ecke</b> ändern Sie seine Größe.",

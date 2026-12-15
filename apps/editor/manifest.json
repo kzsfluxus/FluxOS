@@ -2,6 +2,7 @@
   "id": "editor",
   "name": "Jegyzet",
   "names": { "en": "Notes", "de": "Notizen", "fr": "Notes" },
+  "category": "office",
   "icon": "icon.svg",
   "version": "0.2.0",
   "abi": 2,

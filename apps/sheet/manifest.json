@@ -2,6 +2,7 @@
   "id": "sheet",
   "name": "Táblázat",
   "names": { "en": "Spreadsheet", "de": "Tabelle", "fr": "Tableur" },
+  "category": "office",
   "icon": "icon.svg",
   "version": "0.2.0",
   "abi": 2,

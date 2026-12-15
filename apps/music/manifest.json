@@ -2,6 +2,7 @@
   "id": "music",
   "name": "Zenelejátszó",
   "names": { "en": "Music", "de": "Musik", "fr": "Musique" },
+  "category": "media",
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,

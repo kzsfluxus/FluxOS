@@ -279,6 +279,10 @@ def v2_manifest(app_id, perms, exts):
          "handles": [{"ext": exts, "name": "teszt"}] if exts else []}
     if app_id == "v2s":
         m["names"] = {"en": "Settings probe", "de": "Einstellungsprobe", "fr": "Sonde"}
+    # Desktop groups: two probes name theirs, one names an unknown group, the rest none.
+    m["category"] = {"v2s": "system", "v2m": "files", "v2n": "bogus"}.get(app_id)
+    if m["category"] is None:
+        del m["category"]
     return json.dumps(m)
 
 
@@ -300,6 +304,13 @@ def run_v2(page, logs):
     apps = page.evaluate(MOUNT_JS, entries)
     check(apps == ["v2", "v2b", "v2c", "v2e", "v2k", "v2m", "v2n", "v2p", "v2s"], f"v2 apps discovered {apps}")
     check(page.locator("button.icon img.glyph").count() == 9, "manifest icon files shown")
+    groups = page.evaluate("""() => [...document.querySelectorAll('#desktop .group')].map((g) =>
+        [g.dataset.category, g.querySelector('h2').textContent, [...g.querySelectorAll('button.icon')].map((b) => b.textContent.trim())])""")
+    check([g[0] for g in groups] == ["files", "system", "other"], f"desktop groups in their order, empty ones left out {groups}")
+    check(groups[0][2] == ["V2M"] and groups[1][2] == ["V2S"] and "V2N" in groups[2][2] and len(groups[2][2]) == 7, f"an app in its group; unknown or none → other {groups}")
+    wm = page.evaluate("""() => { const w = document.getElementById('watermark'); const s = getComputedStyle(w);
+        const r = w.getBoundingClientRect(); return [w.textContent, s.pointerEvents, s.color, Math.round(innerWidth - r.right), r.bottom < innerHeight - 40]; }""")
+    check(wm[0] == "FluxOS" and wm[1] == "none" and wm[2] == "rgba(255, 255, 255, 0.055)" and wm[3] < 60 and wm[4], f"the name in the bottom right corner, faint and not in the way {wm}")
 
     def log_of(app_id, prefix, after, timeout=3000):
         tag = f"[{app_id}] {prefix}"
@@ -487,6 +498,8 @@ def run_v2(page, logs):
     check(page.evaluate("() => document.documentElement.lang") == "en", "the host's own UI follows the language")
     names = page.evaluate("() => [...document.querySelectorAll('button.icon')].map((b) => b.textContent.trim())")
     check(any("Settings probe" in n for n in names) and any(n.endswith("V2") for n in names), f"desktop names from the manifest's names {names}")
+    heads = page.evaluate("() => [...document.querySelectorAll('#desktop .group h2')].map((h) => h.textContent)")
+    check(heads == ["Files", "System", "Other"], f"group titles translated {heads}")
     check(page.get_attribute("#btn-home", "title") == "Desktop", "static host text translated")
     titles = page.evaluate("() => window.FluxOS.state.windows.map((w) => w.el.querySelector('.close').title)")
     check(titles and all(t == "Close" for t in titles), f"open windows' buttons translated {titles}")

@@ -465,6 +465,17 @@ Részletek: [5.3](#53-nyelvesítés). Röviden:
   legfeljebb 500 cikk; a csillagozottak megmaradnak. Egy cikk HTML-je legfeljebb 200 kB.
 - **Frissítés:** megnyitáskor és félóránként, egyszerre 3 hírforrás.
 
+### D28. Az asztal csoportjai és a sarokfelirat
+- **A csoportot az app adja meg** a manifest `category` mezőjében; a csoportok listája,
+  sorrendje és négynyelvű neve a hostban van (Iroda, Szervezés, Fájlok, Olvasás és média,
+  Rendszer, a végén „Egyéb”). Így egy új app a saját fájljában dönti el a helyét, és egy
+  külső, ismeretlen csoportot megadó app sem esik ki az asztalról. Üres csoport nem látszik.
+- **Elrendezés:** csoportonként egy blokk, halvány nagybetűs címmel; a blokkok és a bennük
+  lévő ikonok is sortörnek, így kis képernyőn is minden elérhető (az asztal görgethető).
+- **Sarokfelirat:** „FluxOS” a jobb alsó sarokban, áttetsző fehérrel (5,5%), hogy a
+  színátmenetes háttéren mindenhol egyformán épp csak kiemelkedjen; nem fogható meg, az
+  ablakok alatt marad.
+
 ## 2. Mappastruktúra az USB-n
 
 ```

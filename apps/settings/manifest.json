@@ -2,6 +2,7 @@
   "id": "settings",
   "name": "Beállítások",
   "names": { "en": "Settings", "de": "Einstellungen", "fr": "Paramètres" },
+  "category": "system",
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,

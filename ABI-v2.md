@@ -55,6 +55,10 @@ FluxOS/
 - `names` (opcionális): az app neve a többi felületi nyelven, pl.
   `{"en": "Spreadsheet", "de": "Tabelle", "fr": "Tableur"}`; a host az asztalon,
   a tálcán és az ablak címében ezt mutatja (ha az app maga nem állít címet).
+- `category` (opcionális): melyik csoportban legyen az asztalon: `office` (Iroda),
+  `organize` (Szervezés), `files` (Fájlok), `media` (Olvasás és média), `system`
+  (Rendszer). Ismeretlen vagy hiányzó érték: a végén álló „Egyéb” csoport. A
+  csoportokon belül az appok a lefordított nevük szerint ábécérendben állnak.
 - `permissions` (mind opcionális, egymásra épülnek):
   - `files:read`: olvasás, listázás, adatlekérés a teljes `files/` alatt;
   - `files:write`: emellett írás, mappa létrehozása, áthelyezés, másolás;

@@ -2,6 +2,7 @@
   "id": "archive",
   "name": "Archívumkezelő",
   "names": { "en": "Archives", "de": "Archive", "fr": "Archives" },
+  "category": "files",
   "icon": "icon.svg",
   "version": "0.1.0",
   "abi": 2,
